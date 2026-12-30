@@ -1,0 +1,73 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light dark;
+  --page: oklch(0.975 0.004 165);
+  --surface: oklch(1 0 0);
+  --sunken: oklch(0.945 0.008 165);
+  --line: oklch(0.88 0.012 165);
+  --field-line: oklch(0.62 0.02 165);
+  --ink: oklch(0.24 0.03 170);
+  --muted: oklch(0.46 0.025 170);
+  --brand: oklch(0.42 0.09 165);
+  --brand-hover: oklch(0.36 0.085 165);
+  --on-brand: oklch(0.99 0.005 165);
+  --ribbon: oklch(0.82 0.15 85);
+  --danger: oklch(0.5 0.18 27);
+  --danger-soft: oklch(0.95 0.025 27);
+  --note-soft: oklch(0.95 0.045 90);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: oklch(0.19 0.018 170);
+    --surface: oklch(0.235 0.02 170);
+    --sunken: oklch(0.285 0.022 170);
+    --line: oklch(0.35 0.022 170);
+    --field-line: oklch(0.6 0.025 170);
+    --ink: oklch(0.95 0.008 165);
+    --muted: oklch(0.76 0.02 165);
+    --brand: oklch(0.8 0.13 162);
+    --brand-hover: oklch(0.86 0.12 162);
+    --on-brand: oklch(0.2 0.03 170);
+    --ribbon: oklch(0.82 0.15 85);
+    --danger: oklch(0.77 0.13 25);
+    --danger-soft: oklch(0.31 0.06 25);
+    --note-soft: oklch(0.32 0.045 85);
+  }
+}
+
+@theme inline {
+  --color-page: var(--page);
+  --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-line: var(--line);
+  --color-field-line: var(--field-line);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-on-brand: var(--on-brand);
+  --color-ribbon: var(--ribbon);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-note-soft: var(--note-soft);
+  --font-sans: var(--font-figtree);
+}
+
+@layer base {
+  body {
+    background: var(--page);
+    color: var(--ink);
+    font-family: var(--font-sans), system-ui, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+  h1, h2, h3 { text-wrap: balance; }
+  p { text-wrap: pretty; }
+  :focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
+  button:not(:disabled), summary, select { cursor: pointer; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
