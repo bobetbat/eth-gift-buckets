@@ -4,10 +4,10 @@ import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
-import { useState } from "react";
-import { useConfig, usePublicClient } from "wagmi";
+import { useEffect, useState } from "react";
+import { useConfig, useReadContract } from "wagmi";
 import { getConnection, switchChain, waitForTransactionReceipt, writeContract } from "wagmi/actions";
-import { ETH, chain, deployBlock, explorerAddress, tokenOf } from "@/lib/config";
+import { ETH, chain, explorerAddress, tokenOf } from "@/lib/config";
 import { AppError, readableError } from "@/lib/errors";
 import { formatAmount, formatUsd, shortAddress } from "@/lib/format";
 import { contract, parseBucketId, useBucket, usePrices, useWallet } from "@/lib/hooks";
@@ -167,20 +167,16 @@ function Share({ bucketId }: { bucketId: bigint }) {
 }
 
 function Claims({ bucketId, claimedCount }: { bucketId: bigint; claimedCount: number }) {
-  const client = usePublicClient({ chainId: chain.id });
-  const claims = useQuery({
-    queryKey: ["claims", bucketId.toString(), claimedCount],
-    enabled: claimedCount > 0 && Boolean(client),
-    retry: 1,
-    queryFn: () =>
-      client!.getContractEvents({
-        address: contract.address,
-        abi: contract.abi,
-        eventName: "GiftClaimed",
-        args: { bucketId },
-        fromBlock: deployBlock,
-      }),
+  const claims = useReadContract({
+    ...contract,
+    functionName: "recipientsOf",
+    args: [bucketId],
+    query: { enabled: claimedCount > 0, retry: 1 },
   });
+  const { refetch } = claims;
+  useEffect(() => {
+    if (claimedCount > 0) void refetch();
+  }, [claimedCount, refetch]);
   return (
     <section>
       <h2 className="text-lg font-bold">Claimed by</h2>
@@ -192,11 +188,10 @@ function Claims({ bucketId, claimedCount }: { bucketId: bigint; claimedCount: nu
         <Skeleton className="mt-3 h-12" />
       ) : (
         <ul className="mt-2 divide-y divide-line">
-          {claims.data.map(({ args, transactionHash }) => {
-            const wallet = args.recipient ?? "";
+          {claims.data.map((wallet) => {
             const url = explorerAddress(wallet);
             return (
-              <li key={transactionHash} className="flex min-h-12 items-center tabular-nums">
+              <li key={wallet} className="flex min-h-12 items-center tabular-nums">
                 {url ? (
                   <a href={url} target="_blank" rel="noreferrer" className="font-semibold text-brand underline">
                     {shortAddress(wallet)}

@@ -20,11 +20,22 @@ This starts a throwaway network with test tokens and opens the app on http://loc
 ## Test
 
 ```bash
-cd contracts && forge test     # MAINNET_RPC_URL adds the tests against real USDC and USDT
+cd contracts && forge test     # MAINNET_RPC_URL and SEPOLIA_RPC_URL add the tests against live networks
 cd web && yarn test && yarn e2e # e2e needs Google Chrome
 ```
 
 After changing the contract, run `forge build` in `contracts` and `yarn abi` in `web`.
+
+## Deploying the contract to Sepolia
+
+This signs with MetaMask in your browser, so no private key leaves the wallet. The wallet needs a little Sepolia ETH.
+
+```bash
+cd contracts
+forge script script/Deploy.s.sol --rpc-url https://ethereum-sepolia-rpc.publicnode.com --browser --broadcast
+```
+
+The script refuses every other network. Set the printed address as `NEXT_PUBLIC_CONTRACT_ADDRESS`.
 
 ## Deploying the web app
 
