@@ -49,3 +49,5 @@ For mainnet, use a mainnet RPC address, leave out the multiplier and set `MAINNE
 ## Deploying the web app
 
 Vercel deploys `main`. The networks, contracts and tokens are set in `web/src/lib/config.ts`, so `NEXT_PUBLIC_SITE_URL` is the only setting it needs. There is no server key or fee wallet: each bucket carries the ETH that pays for its own claims.
+
+The same file lists the free public Ethereum servers the app reads from: seven for mainnet, five for Sepolia. If one is blocked, over its limit or silent for five seconds, the app asks the next and stays with the one that answers.

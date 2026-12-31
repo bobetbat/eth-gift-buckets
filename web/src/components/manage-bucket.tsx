@@ -26,13 +26,22 @@ export function ManageBucket({ id: idText }: { id: string }) {
   const router = useRouter();
   const config = useConfig();
   const { address } = useWallet();
-  const { data: bucket, isError, refetch } = useBucket(id);
+  const { data: bucket, missing, failed, refetch } = useBucket(id);
   const prices = usePrices();
   const [confirming, setConfirming] = useState(false);
   const [progress, setProgress] = useState<"switch" | "confirm" | "withdrawing">();
   const [error, setError] = useState<unknown>();
 
-  if (id === undefined || isError || (bucket && bucket.creator.toLowerCase() !== address?.toLowerCase())) {
+  if (failed)
+    return (
+      <div className="grid gap-3 sm:justify-start">
+        <Notice tone="error">{t.list.failed}</Notice>
+        <Button variant="secondary" onClick={() => refetch()}>
+          {t.list.retry}
+        </Button>
+      </div>
+    );
+  if (id === undefined || missing || (bucket && bucket.creator.toLowerCase() !== address?.toLowerCase())) {
     return (
       <section className="max-w-xl">
         <h1 className="text-2xl font-bold">{t.manage.notYours}</h1>

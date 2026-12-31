@@ -220,6 +220,27 @@ test("a claim is paid from the reserve, even when the server suggests almost no 
   expect(sends).toBe(1);
 });
 
+test("a claim is sent once and paid when its server stops working just as it takes the claim", async () => {
+  const answer = fetch;
+  let broken: string | undefined;
+  const asked = new Set<string>();
+  vi.stubGlobal("fetch", async (url: string, init: { body: string }) => {
+    if (url === broken) throw new TypeError("Failed to fetch");
+    const response = await answer(url, init as RequestInit);
+    if (!broken && init.body.includes("eth_sendRawTransaction")) {
+      broken = url; // the claim arrived, but the reply is lost
+      throw new TypeError("Failed to fetch");
+    }
+    asked.add(url);
+    return response;
+  });
+  const { value } = await success(claim());
+  expect(value).toMatchObject({ paid: true });
+  expect(node.receipts.get((value as { hash: Hash }).hash)).toBe("0x1");
+  expect(node.nonce).toBe(1);
+  expect(asked.size).toBe(2);
+});
+
 test("a fee jump after someone claims does not block anyone", async () => {
   const first = claim();
   await vi.advanceTimersByTimeAsync(3_000);

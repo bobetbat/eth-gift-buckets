@@ -6,7 +6,7 @@ import { type Address } from "viem";
 import { useConnect, useConnection, useConnectors, useReadContract, useReadContracts } from "wagmi";
 import { giftBucketsAbi } from "./abi";
 import { chain, contractAddress } from "./config";
-import { AppError } from "./errors";
+import { AppError, contractErrorName } from "./errors";
 import { readyForApp } from "./wagmi";
 
 export const contract = { address: contractAddress, abi: giftBucketsAbi, chainId: chain.id } as const;
@@ -49,13 +49,16 @@ export function useWallet() {
   };
 }
 
+/** `missing` is the network's own answer. `failed` only means nothing could be loaded yet, and it keeps trying. */
 export function useBucket(id: bigint | undefined) {
-  return useReadContract({
+  const { data, error, refetch } = useReadContract({
     ...contract,
     functionName: "getBucket",
     args: [id ?? BigInt(0)],
     query: { enabled: id !== undefined, refetchInterval: 8_000, retry: 1 },
   });
+  const missing = !data && contractErrorName(error) === "UnknownBucket";
+  return { data, missing, failed: !data && !missing && Boolean(error), refetch };
 }
 
 export function useMyBuckets(creator: Address | undefined) {
@@ -73,7 +76,7 @@ export function useMyBuckets(creator: Address | undefined) {
   const items = ids.data?.length === 0 ? [] : ids.data && buckets.data?.map((b, i) => ({ id: ids.data[i], ...b }));
   return {
     items: items?.toReversed(),
-    isError: ids.isError || buckets.isError,
+    failed: !items && (ids.isError || buckets.isError),
     retry: () => (ids.isError ? ids.refetch() : buckets.refetch()),
   };
 }
