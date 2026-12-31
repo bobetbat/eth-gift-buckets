@@ -86,3 +86,10 @@ export function usePrices() {
 export function parseBucketId(value: string): bigint | undefined {
   return /^[1-9]\d{0,30}$/.test(value) ? BigInt(value) : undefined;
 }
+
+/** On a phone, MetaMask only works with pages opened inside its own app. This link opens the current page there. */
+export function useMetaMaskLink(): string | undefined {
+  const mounted = useMounted();
+  if (!mounted || !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) return undefined;
+  return `https://link.metamask.io/dapp/${window.location.host}${window.location.pathname}`;
+}
