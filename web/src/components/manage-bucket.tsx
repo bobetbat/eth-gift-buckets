@@ -9,17 +9,19 @@ import type { Address, Hex } from "viem";
 import { useBalance, useConfig, useReadContract } from "wagmi";
 import { getConnection, sendTransaction, switchChain, writeContract } from "wagmi/actions";
 import { ETH, chain, explorerAddress, pathTo, tokenOf } from "@/lib/config";
-import { AppError, readableError } from "@/lib/errors";
+import { AppError } from "@/lib/errors";
 import { claimFeeReserve, returnReserve } from "@/lib/fees";
-import { formatAmount, formatBalance, formatUsd, shortAddress } from "@/lib/format";
+import { shortAddress } from "@/lib/format";
 import { contract, parseBucketId, useBucket, usePrices, useWallet } from "@/lib/hooks";
 import { deriveClaimAccount } from "@/lib/password";
 import { recallPassword } from "@/lib/session";
 import { bucketStatus } from "@/lib/status";
 import { Unconfirmed, confirmed } from "@/lib/tx";
-import { Button, ButtonLink, CopyButton, GiftSlots, Notice, Skeleton } from "./ui";
+import { useLang } from "./language";
+import { Button, ButtonLink, CopyButton, ErrorNotice, GiftSlots, Notice, Skeleton } from "./ui";
 
 export function ManageBucket({ id: idText }: { id: string }) {
+  const { t, formatAmount, formatUsd } = useLang();
   const id = parseBucketId(idText);
   const router = useRouter();
   const config = useConfig();
@@ -27,18 +29,18 @@ export function ManageBucket({ id: idText }: { id: string }) {
   const { data: bucket, isError, refetch } = useBucket(id);
   const prices = usePrices();
   const [confirming, setConfirming] = useState(false);
-  const [progress, setProgress] = useState("");
-  const [error, setError] = useState("");
+  const [progress, setProgress] = useState<"switch" | "confirm" | "withdrawing">();
+  const [error, setError] = useState<unknown>();
 
   if (id === undefined || isError || (bucket && bucket.creator.toLowerCase() !== address?.toLowerCase())) {
     return (
       <section className="max-w-xl">
-        <h1 className="text-2xl font-bold">This bucket is not in your list</h1>
+        <h1 className="text-2xl font-bold">{t.manage.notYours}</h1>
         <p className="mt-2 text-muted">
-          Only the wallet that created a bucket can manage it. Check that the right wallet is connected.
+          {t.manage.notYoursText}
         </p>
         <ButtonLink href={pathTo("/")} className="mt-5">
-          See my buckets
+          {t.manage.seeMine}
         </ButtonLink>
       </section>
     );
@@ -48,52 +50,54 @@ export function ManageBucket({ id: idText }: { id: string }) {
   const bucketId = id;
   const token = tokenOf(bucket.token);
   const status = bucketStatus(bucket);
-  const open = status === "Open";
+  const open = status === "open";
   const left = open ? bucket.amountPerGift * BigInt(bucket.giftCount - bucket.claimedCount) : BigInt(0);
 
   async function withdraw() {
-    setError("");
+    setError(undefined);
     try {
       if (getConnection(config).chainId !== chain.id) {
-        setProgress(`Switch to ${chain.name}`);
+        setProgress("switch");
         await switchChain(config, { chainId: chain.id });
       }
-      setProgress("Confirm in your wallet");
+      setProgress("confirm");
       const hash = await writeContract(config, { ...contract, functionName: "withdraw", args: [bucketId] });
-      setProgress("Withdrawing");
+      setProgress("withdrawing");
       await confirmed(config, hash);
       await refetch();
       setConfirming(false);
       router.refresh();
     } catch (e) {
-      setError(readableError(e));
+      setError(e);
     } finally {
-      setProgress("");
+      setProgress(undefined);
     }
   }
+
+  const steps = { switch: t.switchTo(chain.name), confirm: t.confirmInWallet, withdrawing: t.manage.withdrawing };
 
   return (
     <>
       <Link href={pathTo("/")} className="inline-flex min-h-11 items-center font-semibold text-brand hover:underline">
-        ← My buckets
+        ← {t.manage.back}
       </Link>
       <h1 className="mt-1 text-2xl font-bold sm:text-3xl">
         {bucket.giftCount} × {formatAmount(bucket.amountPerGift, token)}
       </h1>
       <p className="mt-1 text-muted">
-        Bucket {bucketId.toString()} · {status}
+        {t.bucket(bucketId)} · {t.status[status]}
       </p>
 
       <div className="mt-6 grid gap-8 lg:grid-cols-[1fr_20rem] lg:gap-10">
         <div className="grid content-start gap-8">
-          <section aria-label="Progress">
+          <section aria-label={t.manage.progress}>
             <GiftSlots total={bucket.giftCount} claimed={bucket.claimedCount} closed={bucket.closed} />
             <div className="mt-3 flex flex-wrap justify-between gap-x-6 gap-y-1">
               <p className="font-semibold">
-                {bucket.claimedCount} of {bucket.giftCount} claimed
+                {t.claimedOf(bucket.claimedCount, bucket.giftCount)}
               </p>
               <p className="text-muted">
-                {formatAmount(left, token)} left
+                {t.left(formatAmount(left, token))}
                 {left > BigInt(0) && prices?.[token.symbol] ? `, ${formatUsd(left, token, prices[token.symbol])}` : ""}
               </p>
             </div>
@@ -108,30 +112,29 @@ export function ManageBucket({ id: idText }: { id: string }) {
           />
           {open && (
             <section className="border-t border-line pt-6">
-              <h2 className="text-lg font-bold">Take back what is left</h2>
+              <h2 className="text-lg font-bold">{t.manage.withdrawTitle}</h2>
               <p className="mt-1 max-w-prose text-muted">
-                This closes the bucket for good. {formatAmount(left, token)} returns to your wallet and nobody else can
-                claim.
+                {t.manage.withdrawText(formatAmount(left, token))}
               </p>
               <div className="mt-4 grid gap-3 sm:flex">
                 {confirming ? (
                   <>
                     <Button variant="danger" busy={Boolean(progress)} onClick={withdraw}>
-                      {progress || `Withdraw ${formatAmount(left, token)}`}
+                      {progress ? steps[progress] : t.manage.withdraw(formatAmount(left, token))}
                     </Button>
                     <Button variant="secondary" disabled={Boolean(progress)} onClick={() => setConfirming(false)}>
-                      Keep it open
+                      {t.manage.keepOpen}
                     </Button>
                   </>
                 ) : (
                   <Button variant="secondary" onClick={() => setConfirming(true)}>
-                    Close and withdraw
+                    {t.manage.close}
                   </Button>
                 )}
               </div>
-              {error && (
+              {error !== undefined && (
                 <div className="mt-3">
-                  <Notice tone="error">{error}</Notice>
+                  <ErrorNotice error={error} />
                 </div>
               )}
             </section>
@@ -147,12 +150,13 @@ type ClaimFeesProps = { bucketId: bigint; claimKey: Address; salt: Hex; creator:
 
 /** The ETH that pays for claims. It sits on the bucket's claim key, so taking it back needs the gift password. */
 function ClaimFees({ bucketId, claimKey, salt, creator, claimsLeft }: ClaimFeesProps) {
+  const { t, formatBalance } = useLang();
   const config = useConfig();
   const balance = useBalance({ address: claimKey, chainId: chain.id, query: { refetchInterval: 10_000 } });
   const perGift = useQuery({ queryKey: ["claim-fee-reserve"], queryFn: () => claimFeeReserve(config) }).data;
   const [password, setPassword] = useState(() => recallPassword(bucketId) ?? "");
-  const [progress, setProgress] = useState("");
-  const [error, setError] = useState("");
+  const [progress, setProgress] = useState<"switch" | "confirm" | "adding" | "password" | "returning">();
+  const [error, setError] = useState<unknown>();
   const [unconfirmed, setUnconfirmed] = useState(false); // hides the button, so nobody pays twice
   const held = balance.data?.value;
   if (held === undefined || perGift === undefined) return null;
@@ -163,55 +167,61 @@ function ClaimFees({ bucketId, claimKey, salt, creator, claimsLeft }: ClaimFeesP
   if (claimsLeft === 0 && !worthReturning) return null;
 
   async function run(action: () => Promise<void>) {
-    setError("");
+    setError(undefined);
     try {
       await action();
       await balance.refetch();
     } catch (e) {
-      setError(readableError(e));
+      setError(e);
       if (e instanceof Unconfirmed) setUnconfirmed(true);
     } finally {
-      setProgress("");
+      setProgress(undefined);
     }
   }
 
   const topUp = () =>
     run(async () => {
       if (getConnection(config).chainId !== chain.id) {
-        setProgress(`Switch to ${chain.name}`);
+        setProgress("switch");
         await switchChain(config, { chainId: chain.id });
       }
-      setProgress("Confirm in your wallet");
+      setProgress("confirm");
       const hash = await sendTransaction(config, { to: claimKey, value: needed - held, chainId: chain.id });
-      setProgress("Adding fees");
+      setProgress("adding");
       await confirmed(config, hash);
     });
 
   const takeBack = (event: FormEvent) => {
     event.preventDefault();
     void run(async () => {
-      setProgress("Checking the password");
+      setProgress("password");
       const account = await deriveClaimAccount(password, salt);
-      if (account.address !== claimKey) throw new AppError("That password does not match this bucket.");
-      setProgress("Returning the fees");
+      if (account.address !== claimKey) throw new AppError("wrongBucketPassword");
+      setProgress("returning");
       await returnReserve(config, account, creator);
     });
   };
 
+  const steps = {
+    switch: t.switchTo(chain.name),
+    confirm: t.confirmInWallet,
+    adding: t.manage.addingFees,
+    password: t.checkingPassword,
+    returning: t.manage.returningFees,
+  };
+
   return (
     <section className="border-t border-line pt-6">
-      <h2 className="text-lg font-bold">Claim fees</h2>
+      <h2 className="text-lg font-bold">{t.manage.feesTitle}</h2>
       <p className="mt-1 max-w-prose text-muted">
-        {claimsLeft > 0
-          ? `${formatBalance(held, ETH)} is set aside to pay the network fee when people claim.`
-          : `${formatBalance(held, ETH)} was not used. Enter the gift password to send it back to your wallet.`}
+        {(claimsLeft > 0 ? t.manage.feesHeld : t.manage.feesUnused)(formatBalance(held, ETH))}
       </p>
       {claimsLeft > 0 && low && (
         <div className="mt-3 grid justify-items-start gap-3">
-          <Notice>This may not cover the gifts that are left.</Notice>
+          <Notice>{t.manage.feesLow}</Notice>
           {!unconfirmed && (
             <Button variant="secondary" busy={Boolean(progress)} onClick={topUp}>
-              {progress || `Add ${formatBalance(needed - held, ETH)}`}
+              {progress ? steps[progress] : t.manage.addFees(formatBalance(needed - held, ETH))}
             </Button>
           )}
         </div>
@@ -219,7 +229,7 @@ function ClaimFees({ bucketId, claimKey, salt, creator, claimsLeft }: ClaimFeesP
       {worthReturning && (
         <form onSubmit={takeBack} className="mt-3 grid max-w-md gap-3">
           <label className="grid gap-1.5 font-semibold">
-            Gift password
+            {t.giftPassword}
             <input
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -230,13 +240,13 @@ function ClaimFees({ bucketId, claimKey, salt, creator, claimsLeft }: ClaimFeesP
             />
           </label>
           <Button type="submit" variant="secondary" busy={Boolean(progress)} disabled={!password.trim()}>
-            {progress || "Return unused fees"}
+            {progress ? steps[progress] : t.manage.returnFees}
           </Button>
         </form>
       )}
-      {error && (
+      {error !== undefined && (
         <div className="mt-3">
-          <Notice tone="error">{error}</Notice>
+          <ErrorNotice error={error} />
         </div>
       )}
     </section>
@@ -244,6 +254,7 @@ function ClaimFees({ bucketId, claimKey, salt, creator, claimsLeft }: ClaimFeesP
 }
 
 function Share({ bucketId }: { bucketId: bigint }) {
+  const { t } = useLang();
   const link = `${window.location.origin}${pathTo(`/gift/${bucketId}`)}`;
   const [password] = useState(() => recallPassword(bucketId));
   const qr = useQuery({
@@ -253,30 +264,31 @@ function Share({ bucketId }: { bucketId: bigint }) {
   });
   return (
     <section className="order-first h-fit rounded-2xl bg-sunken p-5 lg:order-none">
-      <h2 className="text-lg font-bold">Share this gift</h2>
-      <p className="mt-1 text-sm text-muted">Send the link and the password in separate messages.</p>
+      <h2 className="text-lg font-bold">{t.manage.shareTitle}</h2>
+      <p className="mt-1 text-sm text-muted">{t.manage.shareText}</p>
       {qr.data && (
         // eslint-disable-next-line @next/next/no-img-element -- generated data URL, nothing to optimize
-        <img src={qr.data} alt="QR code for the gift link" className="mx-auto mt-4 w-44 rounded-xl lg:w-full" />
+        <img src={qr.data} alt={t.manage.qr} className="mx-auto mt-4 w-44 rounded-xl lg:w-full" />
       )}
       <p className="mt-4 text-sm break-all select-all" data-testid="gift-link">
         {link}
       </p>
-      <CopyButton value={link} label="Copy link" className="mt-2 w-full" />
+      <CopyButton value={link} label={t.manage.copyLink} className="mt-2 w-full" />
       {password ? (
         <>
           <p className="mt-4 font-semibold break-words select-all">{password}</p>
-          <CopyButton value={password} label="Copy password" className="mt-2 w-full" />
-          <p className="mt-2 text-sm text-muted">Shown until you close this tab.</p>
+          <CopyButton value={password} label={t.copyPassword} className="mt-2 w-full" />
+          <p className="mt-2 text-sm text-muted">{t.manage.passwordShown}</p>
         </>
       ) : (
-        <p className="mt-4 text-sm text-muted">Use the password you saved. This site does not keep a copy.</p>
+        <p className="mt-4 text-sm text-muted">{t.manage.passwordGone}</p>
       )}
     </section>
   );
 }
 
 function Claims({ bucketId, claimedCount }: { bucketId: bigint; claimedCount: number }) {
+  const { t } = useLang();
   const claims = useReadContract({
     ...contract,
     functionName: "recipientsOf",
@@ -289,11 +301,11 @@ function Claims({ bucketId, claimedCount }: { bucketId: bigint; claimedCount: nu
   }, [claimedCount, refetch]);
   return (
     <section>
-      <h2 className="text-lg font-bold">Claimed by</h2>
+      <h2 className="text-lg font-bold">{t.manage.claimedBy}</h2>
       {claimedCount === 0 ? (
-        <p className="mt-1 text-muted">Nobody yet. Wallets appear here as people claim.</p>
+        <p className="mt-1 text-muted">{t.manage.nobody}</p>
       ) : claims.isError ? (
-        <p className="mt-1 text-muted">The list of wallets could not be loaded. The count above is still correct.</p>
+        <p className="mt-1 text-muted">{t.manage.claimsFailed}</p>
       ) : !claims.data ? (
         <Skeleton className="mt-3 h-12" />
       ) : (

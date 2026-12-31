@@ -49,6 +49,8 @@ There is no amount field and no network fee to pay. The first MetaMask connectio
 
 These pages use Ethereum mainnet. The same pages under `/testnet` use Sepolia and say so at the top. A menu in the corner of the creator pages switches between them.
 
+Every page comes in English and Russian. A first visit follows the browser's language, with English for everyone else. The switch is in the creators' menu and at the top of the gift page, and the choice is remembered. Links are the same in both languages. The texts are in `web/src/lib/i18n`.
+
 ## How the password is enforced
 
 The password never goes onchain. Bots could copy a plain password from a pending transaction and claim every gift.

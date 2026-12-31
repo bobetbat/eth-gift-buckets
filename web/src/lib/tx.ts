@@ -10,7 +10,7 @@ import type { Payment } from "./session";
 /** The transaction was sent, but its result is not known. Sending it again could pay twice. */
 export class Unconfirmed extends AppError {
   constructor() {
-    super("Your transaction was sent, but we could not confirm it yet. Check your wallet's activity before you try again.");
+    super("unconfirmed");
   }
 }
 
@@ -27,8 +27,8 @@ export async function confirmed(config: Config, hash: Hash): Promise<Transaction
   } catch {
     throw new Unconfirmed();
   }
-  if (cancelled) throw new AppError("That transaction was cancelled in your wallet.");
-  if (receipt.status !== "success") throw new AppError("The network rejected that transaction. Please try again.");
+  if (cancelled) throw new AppError("cancelled");
+  if (receipt.status !== "success") throw new AppError("rejected");
   return receipt;
 }
 

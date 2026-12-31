@@ -37,7 +37,7 @@ export function useWallet() {
     preload: () => void app?.getProvider().catch(() => {}),
     async connect(): Promise<Address> {
       if (address) return address;
-      if (!connector) throw new AppError("No wallet was found in this browser. Install MetaMask first.");
+      if (!connector) throw new AppError("noWallet");
       const { accounts } = await mutateAsync({ connector });
       return accounts[0] as Address;
     },

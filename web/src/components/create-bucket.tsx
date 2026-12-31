@@ -4,23 +4,26 @@ import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import { BaseError, type Hash, InsufficientFundsError, UserRejectedRequestError, erc20Abi } from "viem";
-import { useBalance, useConfig, useReadContract } from "wagmi";
+import { ConnectorAccountNotFoundError, useBalance, useConfig, useReadContract } from "wagmi";
 import { getConnection, readContract, switchChain, writeContract } from "wagmi/actions";
 import { ETH, chain, contractAddress, pathTo, tokens } from "@/lib/config";
-import { readableError } from "@/lib/errors";
 import { claimFeeReserve } from "@/lib/fees";
-import { formatAmount, formatBalance, formatUsd, parseAmount } from "@/lib/format";
+import { parseAmount } from "@/lib/format";
 import { contract, usePrices, useWallet } from "@/lib/hooks";
 import { deriveClaimAccount, generatePassword, randomSalt } from "@/lib/password";
 import { type Payment, forgetPayment, recallPayment, rememberPassword, rememberPayment } from "@/lib/session";
 import { Unconfirmed, bucketFrom, confirmed } from "@/lib/tx";
-import { Button, CopyButton, GiftSlots, Notice } from "./ui";
+import { useLang } from "./language";
+import { Button, CopyButton, ErrorNotice, GiftSlots, Notice } from "./ui";
 
 const MAX_GIFTS = 1_000;
 const MAX_AMOUNT = BigInt(2) ** BigInt(96) - BigInt(1);
 const ZERO = BigInt(0);
 
+type Step = "switch" | "password" | "clear" | "approve" | "approving" | "pay" | "filling";
+
 export function CreateBucket() {
+  const { lang, t, formatAmount, formatBalance, formatUsd } = useLang();
   const router = useRouter();
   const config = useConfig();
   const prices = usePrices();
@@ -32,8 +35,9 @@ export function CreateBucket() {
   const [amountText, setAmountText] = useState("");
   const [password, setPassword] = useState("");
   const [saved, setSaved] = useState(false);
-  const [progress, setProgress] = useState("");
-  const [error, setError] = useState("");
+  const [progress, setProgress] = useState<Step>();
+  const [feesAsked, setFeesAsked] = useState(ZERO);
+  const [error, setError] = useState<unknown>();
   const [payment, setPayment] = useState<Payment | undefined>(() => recallPayment(address));
 
   const token = tokens.find((t) => t.symbol === symbol) ?? ETH;
@@ -62,10 +66,10 @@ export function CreateBucket() {
   }).data;
   const claimFees = feePerGift === undefined ? undefined : feePerGift * BigInt(count);
 
-  const countError = countText && (count < 1 || count > MAX_GIFTS) ? `Enter a number from 1 to ${MAX_GIFTS}.` : "";
+  const countError = countText && (count < 1 || count > MAX_GIFTS) ? t.create.countError(MAX_GIFTS) : "";
   const amountError =
     amountText.trim() && (amount === ZERO || amount > MAX_AMOUNT)
-      ? `Enter an amount above zero with up to ${token.decimals} decimals, like 1.5 or 1000.`
+      ? t.create.amountError(token.decimals)
       : "";
   const tooMuch = balance !== undefined && total > balance;
   const ethNeeded = (isEth ? total : ZERO) + (claimFees ?? ZERO);
@@ -89,14 +93,14 @@ export function CreateBucket() {
     setPayment(unfinished);
     setPassword("");
     setSaved(false);
-    setProgress("");
+    setProgress(undefined);
     return true;
   }
 
   /** Opens the bucket once the payment is confirmed. While that is unknown, the page never offers to pay again. */
   async function finish(paid: Payment) {
-    setError("");
-    setProgress("Filling your bucket");
+    setError(undefined);
+    setProgress("filling");
     try {
       const bucketId = await bucketFrom(config, paid);
       if (paid.password) rememberPassword(bucketId, paid.password);
@@ -106,28 +110,28 @@ export function CreateBucket() {
       if (!(e instanceof Unconfirmed)) {
         dropPayment(paid);
         setPassword(paid.password ?? "");
-        setError(readableError(e));
+        setError(e);
       }
-      setProgress("");
+      setProgress(undefined);
     }
   }
 
   async function submit() {
     if (!address || claimFees === undefined) return;
-    setError("");
+    setError(undefined);
     if (alreadyPaying()) return;
     try {
       if (getConnection(config).chainId !== chain.id) {
-        setProgress(`Switch to ${chain.name} in your wallet`);
+        setProgress("switch");
         await switchChain(config, { chainId: chain.id });
       }
 
-      setProgress("Preparing the password");
+      setProgress("password");
       const salt = randomSalt();
       const claimKey = (await deriveClaimAccount(password, salt)).address;
 
       if (!isEth) {
-        const erc20 = { address: token.address, abi: erc20Abi, chainId: chain.id } as const;
+        const erc20 = { address: token.address, abi: erc20Abi, chainId: chain.id, account: address } as const;
         const allowance = await readContract(config, {
           ...erc20,
           functionName: "allowance",
@@ -136,39 +140,42 @@ export function CreateBucket() {
         if (allowance < total) {
           if (allowance > ZERO) {
             // USDT only accepts a new approval after the old one is cleared.
-            setProgress(`Clear the old ${token.symbol} approval in your wallet`);
+            setProgress("clear");
             await confirmed(
               config,
               await writeContract(config, { ...erc20, functionName: "approve", args: [contractAddress, ZERO] }),
             );
           }
-          setProgress(`Step 1 of 2: approve ${formatAmount(total, token)} in your wallet`);
+          setProgress("approve");
           const approval = await writeContract(config, {
             ...erc20,
             functionName: "approve",
             args: [contractAddress, total],
           });
-          setProgress("Waiting for the approval to go through");
+          setProgress("approving");
           await confirmed(config, approval);
         }
       }
 
       if (alreadyPaying()) return;
-      setProgress(`${isEth ? "" : "Step 2 of 2: "}Confirm ${formatAmount(total, token)} plus ${formatBalance(claimFees, ETH)} for claim fees in your wallet`);
+      setFeesAsked(claimFees); // the page must name the amount the wallet asks for, not a newer estimate
+      setProgress("pay");
       const paid: Payment = { creator: address, claimKey, password };
       rememberPayment(paid); // before asking, in case this tab closes while the wallet is open
       let hash: Hash;
       try {
         hash = await writeContract(config, {
           ...contract,
+          account: address, // the wallet that started, even if another one is picked meanwhile
           functionName: "createBucket",
           args: [token.address, amount, count, claimKey, salt, claimFees],
           value: ethNeeded,
         });
       } catch (e) {
         const refused =
-          e instanceof BaseError &&
-          e.walk((cause) => cause instanceof UserRejectedRequestError || cause instanceof InsufficientFundsError);
+          e instanceof ConnectorAccountNotFoundError || // stopped before the wallet was asked
+          (e instanceof BaseError &&
+            e.walk((cause) => cause instanceof UserRejectedRequestError || cause instanceof InsufficientFundsError));
         if (refused) dropPayment(paid);
         else keepPayment(paid); // any other error leaves it unclear whether the wallet sent it
         throw e;
@@ -176,17 +183,28 @@ export function CreateBucket() {
       keepPayment({ ...paid, hash });
       await finish({ ...paid, hash });
     } catch (e) {
-      setError(readableError(e));
-      setProgress("");
+      setError(e);
+      setProgress(undefined);
     }
   }
+
+  const steps = t.create.steps;
+  const stepText = progress && {
+    switch: steps.switch(chain.name),
+    password: steps.password,
+    clear: steps.clear(token.symbol),
+    approve: steps.approve(formatAmount(total, token)),
+    approving: steps.approving,
+    pay: (isEth ? steps.pay : steps.payAfterApproval)(formatAmount(total, token), formatBalance(feesAsked, ETH)),
+    filling: steps.filling,
+  }[progress];
 
   const field =
     "min-h-12 w-full rounded-xl border border-field-line bg-surface px-4 text-lg aria-invalid:border-danger";
 
   const summary = (
-    <aside className="h-fit rounded-2xl bg-sunken p-5 lg:sticky lg:top-6" aria-label="Bucket summary">
-      <p className="text-sm text-muted">Gifts total</p>
+    <aside className="h-fit rounded-2xl bg-sunken p-5 lg:sticky lg:top-6" aria-label={t.create.summary}>
+      <p className="text-sm text-muted">{t.create.total}</p>
       <p className="text-2xl font-bold break-words" data-testid="total">
         {formatAmount(total, token)}
       </p>
@@ -195,37 +213,32 @@ export function CreateBucket() {
         <div className="mt-4 grid gap-2">
           <GiftSlots total={count} claimed={0} />
           <p className="text-sm text-muted">
-            {count} {count === 1 ? "gift" : "gifts"}
-            {amount > ZERO && ` of ${formatAmount(amount, token)}`}, one per wallet
+            {t.create.gifts(count, amount > ZERO ? formatAmount(amount, token) : undefined)}
           </p>
         </div>
       )}
       {total > ZERO && claimFees !== undefined && (
         <div className="mt-4 border-t border-line pt-4">
           <p className="font-semibold" data-testid="claim-fees">
-            + {formatBalance(claimFees, ETH)} for claim fees
+            {t.create.fees(formatBalance(claimFees, ETH))}
           </p>
           <p className="text-sm text-muted">
-            {prices?.ETH ? `${formatUsd(claimFees, ETH, prices.ETH)}. `.replace(/^a/, "A") : ""}This lets people claim without owning any ETH. You can take back what
-            is not used.
+            {prices?.ETH && `${formatUsd(claimFees, ETH, prices.ETH)}. `.replace(/^./, (first) => first.toUpperCase())}
+            {t.create.feesText}
           </p>
         </div>
       )}
-      <p className="mt-4 text-sm text-muted">Your wallet also shows its own network fee before you confirm.</p>
+      <p className="mt-4 text-sm text-muted">{t.create.networkFee}</p>
     </aside>
   );
 
   if (payment && !progress) {
     return (
       <section className="max-w-xl">
-        <h1 className="text-2xl font-bold">We are still checking your payment</h1>
+        <h1 className="text-2xl font-bold">{t.create.checking}</h1>
         <p className="mt-2 text-muted">
-          {payment.hash
-            ? "Your wallet sent it, but we could not confirm it yet."
-            : "We could not tell whether your wallet sent it."}{" "}
-          {payment.password
-            ? "Keep the password below, because it opens the bucket once the payment goes through."
-            : "Keep the password you saved, because it opens the bucket once the payment goes through."}
+          {payment.hash ? t.create.sent : t.create.maybeSent}{" "}
+          {payment.password ? t.create.keepBelow : t.create.keepSaved}
         </p>
         {payment.password && (
           <p className="mt-5 rounded-2xl border border-line bg-surface p-5 text-xl font-semibold break-words select-all">
@@ -233,13 +246,12 @@ export function CreateBucket() {
           </p>
         )}
         <div className="mt-4 grid gap-3 sm:flex">
-          <Button onClick={() => finish(payment)}>Check again</Button>
-          {payment.password && <CopyButton value={payment.password} label="Copy password" />}
+          <Button onClick={() => finish(payment)}>{t.create.checkAgain}</Button>
+          {payment.password && <CopyButton value={payment.password} label={t.copyPassword} />}
         </div>
         <div className="mt-8 border-t border-line pt-6">
           <p className="text-muted">
-            Only start again if your wallet shows that this payment failed or was cancelled. Otherwise you could pay
-            twice.
+            {t.create.restartText}
           </p>
           <Button
             variant="secondary"
@@ -248,10 +260,10 @@ export function CreateBucket() {
               dropPayment(payment);
               setPassword("");
               setSaved(false);
-              setError("");
+              setError(undefined);
             }}
           >
-            It failed, start again
+            {t.create.restart}
           </Button>
         </div>
       </section>
@@ -262,9 +274,9 @@ export function CreateBucket() {
     // Checking again after a reload: there is nothing to fill in, so only show the progress.
     return (
       <section className="max-w-xl" aria-live="polite">
-        <h1 className="text-2xl font-bold">We are still checking your payment</h1>
+        <h1 className="text-2xl font-bold">{t.create.checking}</h1>
         <div className="mt-4">
-          <Notice>{progress}</Notice>
+          <Notice>{stepText}</Notice>
         </div>
       </section>
     );
@@ -274,9 +286,9 @@ export function CreateBucket() {
     return (
       <div className="grid gap-6 lg:grid-cols-[1fr_20rem] lg:gap-10">
         <section>
-          <h1 className="text-2xl font-bold">Save the gift password</h1>
+          <h1 className="text-2xl font-bold">{t.create.saveTitle}</h1>
           <p className="mt-2 max-w-prose text-muted">
-            Everyone uses this password to claim. It cannot be recovered or changed, so keep a copy before you pay.
+            {t.create.saveText}
           </p>
           <p
             data-testid="password"
@@ -285,7 +297,7 @@ export function CreateBucket() {
             {password}
           </p>
           <div className="mt-3 grid gap-3 sm:flex">
-            <CopyButton value={password} label="Copy password" />
+            <CopyButton value={password} label={t.copyPassword} />
             <Button
               variant="secondary"
               disabled={Boolean(progress)}
@@ -294,12 +306,11 @@ export function CreateBucket() {
                 setSaved(false);
               }}
             >
-              Make a different one
+              {t.create.another}
             </Button>
           </div>
           <p className="mt-4 max-w-prose text-sm text-muted">
-            Anyone with the password can claim, and one person could use several wallets. Only share it with people you
-            trust.
+            {t.create.warning}
           </p>
           <label className="mt-5 flex min-h-12 items-center gap-3 font-semibold">
             <input
@@ -309,20 +320,20 @@ export function CreateBucket() {
               onChange={(e) => setSaved(e.target.checked)}
               className="size-6 shrink-0 accent-brand"
             />
-            I have saved the password
+            {t.create.saved}
           </label>
           <div className="mt-4 grid gap-3 sm:flex sm:flex-row-reverse sm:justify-end">
             <Button disabled={!saved || !valid || claimFees === undefined} busy={Boolean(progress)} onClick={submit}>
-              Create bucket
+              {t.create.submit}
             </Button>
             <Button variant="secondary" disabled={Boolean(progress)} onClick={() => setPassword("")}>
-              Change gifts
+              {t.create.back}
             </Button>
           </div>
           <div aria-live="polite" className="mt-3">
-            {progress && <Notice>{progress}</Notice>}
+            {progress && <Notice>{stepText}</Notice>}
           </div>
-          {error && <Notice tone="error">{error}</Notice>}
+          {error !== undefined && <ErrorNotice error={error} />}
         </section>
         {summary}
       </div>
@@ -338,16 +349,16 @@ export function CreateBucket() {
           if (valid) setPassword(await generatePassword());
         }}
       >
-        <h1 className="text-2xl font-bold">New bucket</h1>
-        {error && (
+        <h1 className="text-2xl font-bold">{t.create.title}</h1>
+        {error !== undefined && (
           <div className="mt-4">
-            <Notice tone="error">{error}</Notice>
+            <ErrorNotice error={error} />
           </div>
         )}
         <div className="mt-6 grid gap-5">
           <div>
             <label htmlFor={`${id}token`} className="font-semibold">
-              Token
+              {t.create.token}
             </label>
             <div className="relative mt-1.5">
               <select
@@ -371,14 +382,13 @@ export function CreateBucket() {
               </svg>
             </div>
             <p className="mt-1.5 text-sm text-muted">
-              {balance !== undefined && `You have ${formatBalance(balance, token)}. `}
-              {!isEth &&
-                `People will need a little ETH later to send ${token.symbol} on. ETH is easier for a first gift.`}
+              {balance !== undefined && `${t.create.balance(formatBalance(balance, token))} `}
+              {!isEth && t.create.tokenHint(token.symbol)}
             </p>
           </div>
           <div>
             <label htmlFor={`${id}count`} className="font-semibold">
-              Number of gifts
+              {t.create.count}
             </label>
             <input
               id={`${id}count`}
@@ -396,14 +406,14 @@ export function CreateBucket() {
           </div>
           <div>
             <label htmlFor={`${id}amount`} className="font-semibold">
-              Amount in each gift
+              {t.create.amount}
             </label>
             <div className="relative mt-1.5">
               <input
                 id={`${id}amount`}
                 inputMode="decimal"
                 autoComplete="off"
-                placeholder={isEth ? "0.01" : "20"}
+                placeholder={isEth ? (lang === "ru" ? "0,01" : "0.01") : "20"}
                 value={amountText}
                 onChange={(e) => setAmountText(e.target.value)}
                 aria-invalid={Boolean(amountError)}
@@ -425,16 +435,16 @@ export function CreateBucket() {
         <div className="mt-4 lg:hidden">{summary}</div>
         {tooMuch && (
           <div className="mt-4">
-            <Notice tone="error">That is more than the {formatBalance(balance ?? ZERO, token)} in your wallet.</Notice>
+            <Notice tone="error">{t.create.tooMuch(formatBalance(balance ?? ZERO, token))}</Notice>
           </div>
         )}
         {noFeeEth && (
           <div className="mt-4">
-            <Notice tone="error">You need a little more ETH in your wallet to cover the claim fees.</Notice>
+            <Notice tone="error">{t.create.noFeeEth}</Notice>
           </div>
         )}
         <Button type="submit" disabled={!valid} className="mt-5 w-full sm:w-auto">
-          Continue
+          {t.create.next}
         </Button>
       </form>
       <div className="hidden lg:block">{summary}</div>

@@ -1,7 +1,7 @@
 import { type Address, type Chain, defineChain, zeroAddress } from "viem";
 import { mainnet, sepolia } from "viem/chains";
 
-export type Token = { symbol: string; name: string; address: Address; decimals: number };
+export type Token = { symbol: string; name: string; address: Address; decimals: number; unknown?: true };
 type Network = { chain: Chain; rpcUrl: string; contractAddress: Address; tokens: Token[] };
 
 export const ETH: Token = { symbol: "ETH", name: "Ether", address: zeroAddress, decimals: 18 };
@@ -57,17 +57,18 @@ export const { chain, rpcUrl, contractAddress, tokens } = onTestnet ? testnet : 
 export const pathTo = (page: string) => (onTestnet ? `/testnet${page === "/" ? "" : page}` : page);
 
 export const networks = [
-  { name: main.chain.name, note: localRpc ? "Only on this computer" : "Real money", home: "/", current: !onTestnet },
-  { name: "Sepolia testnet", note: "For practice, worth nothing", home: "/testnet", current: onTestnet },
-];
+  { kind: localRpc ? "local" : "main", name: main.chain.name, home: "/", current: !onTestnet },
+  { kind: "test", name: testnet.chain.name, home: "/testnet", current: onTestnet },
+] as const;
 
 /** A token missing from this site's settings is shown in its raw units, never as ETH. */
 export const tokenOf = (address: Address): Token =>
   tokens.find((t) => t.address.toLowerCase() === address.toLowerCase()) ?? {
-    symbol: `units of ${address}`,
-    name: "Unknown token",
+    symbol: address,
+    name: address,
     address,
     decimals: 0,
+    unknown: true,
   };
 
 export const explorerTx = (hash: string) =>

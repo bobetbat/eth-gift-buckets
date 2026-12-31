@@ -2,23 +2,32 @@ import type { Page } from "@playwright/test";
 
 /**
  * A stand-in for MetaMask. Foundry's local node signs for its own funded test accounts.
- * Set `declineNext` on the page's window to reject the next transaction.
+ * Set `declineNext` on the page's window to reject the next transaction, or `pickAfterNext` to change accounts after it.
  */
 export async function installWallet(page: Page, account: string, { wrongNetwork = false } = {}) {
   await page.addInitScript(({ address, wrongNetwork }) => {
     let wrong = wrongNetwork && sessionStorage.getItem("test-switched") !== "on";
     let connected = sessionStorage.getItem("test-wallet") === "on";
+    let accounts = [address];
+    const listeners: ((accounts: string[]) => void)[] = [];
+    // Picks other accounts in the wallet, the active one first, like a person switching in MetaMask.
+    const pick = (next: string[]) => {
+      accounts = next;
+      listeners.forEach((listener) => listener(next));
+    };
     const provider = {
       isMetaMask: true,
-      on() {},
+      on(event: string, listener: (accounts: string[]) => void) {
+        if (event === "accountsChanged") listeners.push(listener);
+      },
       removeListener() {},
       async request({ method, params }: { method: string; params?: unknown[] }) {
         if (method === "eth_requestAccounts") {
           connected = true;
           sessionStorage.setItem("test-wallet", "on");
-          return [address];
+          return accounts;
         }
-        if (method === "eth_accounts") return connected ? [address] : [];
+        if (method === "eth_accounts") return connected ? accounts : [];
         if (method === "wallet_switchEthereumChain") {
           wrong = false;
           sessionStorage.setItem("test-switched", "on");
@@ -27,7 +36,11 @@ export async function installWallet(page: Page, account: string, { wrongNetwork 
         if (method === "eth_chainId" && wrong) return "0x1";
         if (method === "eth_sendTransaction") {
           if (wrong) throw new Error("sent on the wrong network");
-          const page = window as { declineNext?: boolean };
+          const page = window as { declineNext?: boolean; pickAfterNext?: string[] };
+          if (page.pickAfterNext) {
+            setTimeout(pick, 0, page.pickAfterNext);
+            page.pickAfterNext = undefined;
+          }
           if (page.declineNext) {
             page.declineNext = false;
             throw Object.assign(new Error("User rejected the request."), { code: 4001 });

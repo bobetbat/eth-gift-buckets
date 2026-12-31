@@ -1,6 +1,6 @@
 # ETH Gift Buckets
 
-Fund a bucket of equal gifts in ETH, USDC or USDT. Recipients claim one gift per wallet with a shared password.
+Fund a bucket of equal gifts in ETH, USDC or USDT. Recipients claim one gift per wallet with a shared password. The site is in English and Russian.
 
 Live at [gift.bobetbat.dev](https://gift.bobetbat.dev). The same contract runs on two networks, and the menu in the corner switches between them:
 

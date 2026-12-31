@@ -49,7 +49,7 @@ async function createBucket(page: Page, account: string, gift: { token: string; 
   return { password, link };
 }
 
-async function openGift(browser: Browser, link: string, account?: string) {
+async function openGift(browser: Browser, link: string, account?: string, locale?: string) {
   const { viewport, userAgent, isMobile, hasTouch, deviceScaleFactor } = test.info().project.use;
   const context = await browser.newContext({
     viewport,
@@ -57,6 +57,7 @@ async function openGift(browser: Browser, link: string, account?: string) {
     isMobile,
     hasTouch,
     deviceScaleFactor,
+    locale,
   });
   const page = await context.newPage();
   if (account) await installWallet(page, account);
@@ -178,7 +179,7 @@ test("without a wallet in the browser, a phone connects to the MetaMask app and 
   const connect = gift.getByRole("button", { name: "Connect wallet" });
   if (phone) {
     await expect(gift.getByRole("heading", { name: "Connect your wallet" })).toBeVisible();
-    await expect(gift.getByRole("button")).toHaveCount(1); // Connect wallet is the only button
+    await expect(gift.locator("button:not([role=group] *)")).toHaveCount(1); // besides the language, only Connect wallet
     await expect(connect).toBeVisible();
   } else {
     await expect(gift.getByRole("heading", { name: "First, get a wallet" })).toBeVisible();
@@ -337,6 +338,143 @@ test("a payment that cannot be confirmed is never offered twice", async ({ page 
   await expect(page.getByText(password, { exact: true })).toBeVisible();
   expect(paid).toBe(1);
   expect(await count()).toBe(before + 1);
+});
+
+test("switching wallets halfway never pays from the wrong one", async ({ page }, info) => {
+  const other = creators[info.project.name][1];
+  const abi = parseAbi([
+    "struct Bucket { address creator; uint96 amountPerGift; address token; uint32 giftCount; uint32 claimedCount; bool closed; address claimKey; bytes32 salt; }",
+    "function getBucket(uint256) view returns (Bucket)",
+  ]);
+  /** Approves the tokens as the first wallet. The person then picks other accounts before the payment. */
+  const create = async (pickAfterNext: string[]) => {
+    await page.goto("/new");
+    const connect = page.getByRole("button", { name: "Connect wallet" });
+    const token = page.getByLabel("Token");
+    await expect(connect.or(token)).toBeVisible();
+    if (await connect.isVisible()) await connect.click();
+    await token.selectOption("USDC");
+    await page.getByLabel("Number of gifts").fill("2");
+    await page.getByLabel("Amount in each gift").fill("1.25");
+    await page.getByRole("button", { name: "Continue" }).click();
+    await page.getByLabel("I have saved the password").check();
+    await page.evaluate((next) => Object.assign(window, { pickAfterNext: next }), pickAfterNext);
+    await page.getByRole("button", { name: "Create bucket" }).click();
+  };
+  await installWallet(page, holder);
+
+  await create([other, holder]);
+  await page.waitForURL(/\/buckets\/\d+$/);
+  const id = BigInt(page.url().split("/").pop()!);
+  const bucket = await chain.readContract({ address: gifts, abi, functionName: "getBucket", args: [id] });
+  expect(bucket.creator).toBe(holder);
+
+  await create([other]); // the first wallet is no longer connected at all
+  await expect(page.getByText("Your wallet changed to a different account")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Save the gift password" })).toBeVisible(); // nothing to wait for
+});
+
+test("a Russian phone gets the gift in Russian, and the switch keeps what was typed", async ({ page, browser }, info) => {
+  const { password, link } = await createBucket(page, creators[info.project.name][1], { token: "ETH", count: "3", amount: "0.01" });
+  const nobody = await openGift(browser, link, undefined, "ru-RU"); // no wallet yet
+  await expect(nobody.getByRole("heading", { name: "Вам подарок" })).toBeVisible();
+  await noSidewaysScroll(nobody);
+  await shot(nobody, "20-ru-no-wallet");
+
+  const wallet = newWallet();
+  const gift = await openGift(browser, link, wallet, "ru-RU");
+  await expect(gift.locator("html")).toHaveAttribute("lang", "ru");
+  await expect(gift).toHaveTitle("Вам подарок");
+  await expect(gift.getByText("0,01 ETH")).toBeVisible();
+  await gift.getByRole("button", { name: "Подключить кошелёк" }).click();
+  const field = gift.getByLabel("Пароль от подарка");
+  await field.fill("wrong words that do not match");
+  await gift.getByRole("button", { name: "Получить подарок" }).click();
+  await expect(gift.getByText("Пароль не подходит к этому подарку")).toBeVisible();
+  await noSidewaysScroll(gift);
+  await shot(gift, "21-ru-wrong-password");
+
+  await gift.getByRole("button", { name: "EN English" }).click(); // everything changes in place, the error included
+  await expect(gift.getByText("That password does not match this gift")).toBeVisible();
+  await expect(gift.getByLabel("Gift password")).toHaveValue("wrong words that do not match");
+  await expect(gift.locator("html")).toHaveAttribute("lang", "en");
+  await expect(gift).toHaveTitle("You have a gift");
+  await gift.reload(); // the choice is remembered over the phone's own language
+  await expect(gift.getByLabel("Gift password")).toBeVisible();
+  await expect(gift).toHaveTitle("You have a gift");
+
+  await gift.getByRole("button", { name: "RU Русский" }).click();
+  await field.fill(password);
+  await gift.getByRole("button", { name: "Получить подарок" }).click();
+  await expect(gift.getByRole("heading", { name: "Вы получили 0,01 ETH" })).toBeVisible();
+  await noSidewaysScroll(gift);
+  await shot(gift, "22-ru-claimed");
+  expect(await chain.getBalance({ address: wallet as `0x${string}` })).toBe(parseEther("0.01"));
+});
+
+test("a creator can do everything in Russian", async ({ page }, info) => {
+  const phone = info.project.name === "phone";
+  await installWallet(page, holder);
+  await page.goto("/");
+  await page.getByLabel("Menu").click();
+  await page.getByRole("button", { name: "Русский" }).click();
+  await noSidewaysScroll(page);
+  await shot(page, "23-ru-menu");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("heading", { name: "Дарите крипту тем, кто никогда ей не пользовался" })).toBeVisible();
+  await noSidewaysScroll(page);
+  await shot(page, "24-ru-welcome");
+  await page.getByRole("button", { name: "Подключить кошелёк" }).click();
+  await page.getByRole("link", { name: "Новый набор" }).click();
+  await expect(page).toHaveTitle("Новый набор | Gift Buckets");
+  await page.getByLabel("Токен").selectOption("USDC");
+  await page.getByLabel("Количество подарков").fill("0");
+  await page.getByLabel("Сумма в каждом подарке").fill("1.1234567");
+  await expect(page.getByText("Введите число от 1 до 1000.")).toBeVisible();
+  await noSidewaysScroll(page);
+  await shot(page, "25-ru-form-errors");
+  await page.getByLabel("Количество подарков").fill("22");
+  await page.getByLabel("Сумма в каждом подарке").fill("1,5"); // the way Russian keyboards type it
+  await expect(page.getByText("22 подарка по 1,5 USDC, один на кошелёк").filter({ visible: true })).toBeVisible();
+  await noSidewaysScroll(page);
+  await shot(page, "26-ru-new");
+  await page.getByRole("button", { name: "Продолжить" }).click();
+
+  const password = (await page.getByTestId("password").textContent())!;
+  await page.getByLabel("Меню").click();
+  await page.getByRole("button", { name: "English" }).click(); // switching before paying keeps the same password
+  await expect(page.getByRole("heading", { name: "Save the gift password" })).toBeVisible();
+  await expect(page.getByTestId("password")).toHaveText(password);
+  await page.getByRole("button", { name: "Русский" }).click();
+  await page.keyboard.press("Escape");
+  await page.getByLabel("Я сохранил(а) пароль").check();
+  await noSidewaysScroll(page);
+  await shot(page, "27-ru-password");
+  await page.getByRole("button", { name: "Создать набор" }).click();
+  await page.waitForURL(/\/buckets\/\d+$/);
+  await expect(page.getByText("Получено 0 из 22")).toBeVisible();
+  await expect(page.getByText(password)).toBeVisible();
+  await noSidewaysScroll(page);
+  await shot(page, "28-ru-manage");
+  await page.getByRole("button", { name: "Закрыть и вернуть остаток" }).click();
+  await noSidewaysScroll(page);
+  await page.getByRole("button", { name: "Вернуть 33 USDC" }).click();
+  await expect(page.getByText(/Закрыт, остаток возвращён/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Вернуть остаток комиссий" })).toBeVisible();
+  await noSidewaysScroll(page);
+  await shot(page, "29-ru-closed");
+  await page.getByRole("link", { name: "← Мои наборы" }).click();
+  await expect(page.getByRole("heading", { name: "Мои наборы" })).toBeVisible();
+  await noSidewaysScroll(page);
+  await shot(page, "30-ru-list");
+  if (phone) {
+    await page.setViewportSize({ width: 320, height: 640 }); // the smallest phones still in use
+    for (const path of ["/", "/new", "/testnet"]) {
+      await page.goto(path);
+      await expect(page.getByLabel("Меню")).toBeVisible();
+      await noSidewaysScroll(page);
+    }
+  }
 });
 
 test("the corner menu switches between networks and never mixes them", async ({ page, browser }) => {

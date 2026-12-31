@@ -1,23 +1,32 @@
 import { formatUnits, parseUnits } from "viem";
 import type { Token } from "./config";
+import { type Lang, messages } from "./i18n";
 
-export function formatAmount(value: bigint, token: Token): string {
+const numbers = {
+  en: { locale: "en-US", point: ".", group: "," },
+  ru: { locale: "ru-RU", point: ",", group: "\u00a0" },
+};
+
+export function formatAmount(value: bigint, token: Token, lang: Lang): string {
+  const { point, group } = numbers[lang];
   const [whole, fraction] = formatUnits(value, token.decimals).split(".");
-  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  return `${fraction ? `${grouped}.${fraction}` : grouped} ${token.symbol}`;
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, group);
+  const unit = token.unknown ? messages[lang].unitsOf(token.address) : token.symbol;
+  return `${fraction ? `${grouped}${point}${fraction}` : grouped} ${unit}`;
 }
 
 /** For balances: cut, never rounded up, to six decimals. */
-export function formatBalance(value: bigint, token: Token): string {
+export function formatBalance(value: bigint, token: Token, lang: Lang): string {
   const unit = BigInt(10) ** BigInt(Math.max(token.decimals - 6, 0));
-  return formatAmount((value / unit) * unit, token);
+  return formatAmount((value / unit) * unit, token, lang);
 }
 
-export function formatUsd(value: bigint, token: Token, price: number | undefined): string | undefined {
+export function formatUsd(value: bigint, token: Token, price: number | undefined, lang: Lang): string | undefined {
   if (price === undefined) return undefined;
+  const dollars = (usd: number) =>
+    usd.toLocaleString(numbers[lang].locale, { style: "currency", currency: "USD" });
   const usd = Number(formatUnits(value, token.decimals)) * price;
-  if (usd > 0 && usd < 0.01) return "under $0.01";
-  return `about ${usd.toLocaleString("en-US", { style: "currency", currency: "USD" })}`;
+  return usd > 0 && usd < 0.01 ? messages[lang].under(dollars(0.01)) : messages[lang].about(dollars(usd));
 }
 
 export const shortAddress = (address: string) => `${address.slice(0, 6)}…${address.slice(-4)}`;

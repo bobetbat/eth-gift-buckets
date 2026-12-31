@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { type ComponentProps, type ReactNode, useState } from "react";
+import { readableError } from "@/lib/errors";
+import { useLang } from "./language";
 
 const base =
   "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-5 text-base font-semibold transition-colors duration-150 disabled:cursor-not-allowed";
@@ -62,7 +64,13 @@ export function Notice({ tone = "note", children }: { tone?: "note" | "error"; c
   );
 }
 
+/** Turned into words here, so an error on screen follows the language switch. */
+export function ErrorNotice({ error }: { error: unknown }) {
+  return <Notice tone="error">{readableError(error, useLang().t)}</Notice>;
+}
+
 export function CopyButton({ value, label, className }: { value: string; label: string; className?: string }) {
+  const { t } = useLang();
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   return (
     <Button
@@ -79,7 +87,7 @@ export function CopyButton({ value, label, className }: { value: string; label: 
       }}
     >
       <span aria-live="polite">
-        {state === "copied" ? "Copied" : state === "failed" ? "Select and copy it" : label}
+        {state === "copied" ? t.copied : state === "failed" ? t.copyFailed : label}
       </span>
     </Button>
   );
@@ -91,7 +99,7 @@ export function Skeleton({ className = "" }: { className?: string }) {
 
 /** One slot per gift, filled as gifts are claimed. Large buckets use a single bar. */
 export function GiftSlots({ total, claimed, closed }: { total: number; claimed: number; closed?: boolean }) {
-  const label = `${claimed} of ${total} gifts claimed`;
+  const label = useLang().t.giftsClaimedOf(claimed, total);
   if (total > 24) {
     return (
       <div role="img" aria-label={label} className="h-3 overflow-hidden rounded-full bg-sunken">
