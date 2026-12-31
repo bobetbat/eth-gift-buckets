@@ -7,6 +7,7 @@ import { useConnect, useConnection, useConnectors, useReadContract, useReadContr
 import { giftBucketsAbi } from "./abi";
 import { chain, contractAddress } from "./config";
 import { AppError } from "./errors";
+import { readyForApp } from "./wagmi";
 
 export const contract = { address: contractAddress, abi: giftBucketsAbi, chainId: chain.id } as const;
 
@@ -34,10 +35,14 @@ export function useWallet() {
     hasWallet: mounted && Boolean(connector),
     /** The wallet is the MetaMask app, reached from a phone's own browser. */
     usesApp: mounted && Boolean(app) && connector === app,
-    preload: () => void app?.getProvider().catch(() => {}),
+    async preload() {
+      await readyForApp;
+      await app?.getProvider().catch(() => {});
+    },
     async connect(): Promise<Address> {
       if (address) return address;
       if (!connector) throw new AppError("noWallet");
+      if (connector === app) await readyForApp;
       const { accounts } = await mutateAsync({ connector });
       return accounts[0] as Address;
     },

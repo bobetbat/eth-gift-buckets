@@ -1,7 +1,7 @@
 import { createConfig, http } from "wagmi";
 import { injected, metaMask } from "wagmi/connectors";
 import { chain, rpcUrl } from "./config";
-import { openMetaMask } from "./metamask";
+import { dropUnfinishedRequest, openMetaMask } from "./metamask";
 
 /**
  * Phone browsers have no wallet inside them. There, this connects to the MetaMask app through MetaMask's own relay, so
@@ -36,6 +36,10 @@ export function connectedBefore() {
     return false; // storage can be switched off
   }
 }
+
+/** Settles before MetaMask's library starts. Decided once per page, because later the library may be in use. */
+export const readyForApp =
+  inPhoneBrowser && !connectedBefore() ? dropUnfinishedRequest().catch(() => {}) : Promise.resolve();
 
 declare module "wagmi" {
   interface Register {

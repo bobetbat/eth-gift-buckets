@@ -4,15 +4,19 @@ import { useEffect, useState } from "react";
 import { UserRejectedRequestError } from "viem";
 import { AppError } from "@/lib/errors";
 import { useWallet } from "@/lib/hooks";
-import { forgetMetaMaskLink, useMetaMaskLink } from "@/lib/metamask";
+import { APP_OR_STORE, forgetMetaMaskLink, metaMaskMissed, useMetaMaskApp } from "@/lib/metamask";
 import { useLang } from "./language";
-import { Button, ErrorNotice, Notice } from "./ui";
+import { Button, ButtonLink, ErrorNotice, Notice } from "./ui";
 
-/** The one way to connect, on every page. In a phone's browser it opens the MetaMask app, then people come back here. */
+/**
+ * The one way to connect, on every page. In a phone's browser it opens the MetaMask app, then people come back here.
+ * If the app does not open, the same button becomes the way to get it.
+ */
 export function ConnectWallet({ className = "" }: { className?: string }) {
   const { t } = useLang();
   const { connect, isConnecting, usesApp, preload } = useWallet();
-  const appLink = useMetaMaskLink();
+  const app = useMetaMaskApp();
+  const [tried, setTried] = useState(false);
   const [error, setError] = useState<unknown>();
 
   // Loaded ahead, because phones only open another app shortly after a tap.
@@ -23,36 +27,48 @@ export function ConnectWallet({ className = "" }: { className?: string }) {
 
   async function onConnect() {
     setError(undefined);
+    setTried(true);
     forgetMetaMaskLink();
     try {
       await connect();
     } catch (e) {
       const declined = e instanceof UserRejectedRequestError;
+      if (declined) forgetMetaMaskLink(); // whoever answers has the app
+      else if (metaMaskMissed()) return; // no answer is expected while they install it
       setError(usesApp && !declined ? new AppError("noAnswer") : e);
     }
   }
 
+  const missing = tried && app.step === "missing";
+  const back = isConnecting && app.step === "back";
+
+  // MetaMask's library waits another minute and refuses to start over. Nothing has been typed yet, so a reload is safe.
+  const over = tried && isConnecting && app.step === "over";
+  useEffect(() => {
+    if (over) window.location.reload();
+  }, [over]);
+
   return (
     <div className="grid gap-3">
-      <Button busy={isConnecting} onClick={onConnect} className={className}>
-        {isConnecting ? (usesApp ? t.connect.waitingForApp : t.connect.waiting) : t.connect.button}
-      </Button>
+      {missing || back ? (
+        <ButtonLink href={app.link} className={className}>
+          {missing ? t.connect.getApp : t.connect.openApp}
+        </ButtonLink>
+      ) : (
+        <Button busy={isConnecting} onClick={onConnect} className={className}>
+          {isConnecting ? (usesApp ? t.connect.waitingForApp : t.connect.waiting) : t.connect.button}
+        </Button>
+      )}
       {error !== undefined && <ErrorNotice error={error} />}
       {usesApp &&
-        (isConnecting && appLink ? (
+        (isConnecting || missing ? (
           <div aria-live="polite">
-            <Notice>
-              {t.connect.approve}{" "}
-              <a href={appLink} className="font-semibold underline">
-                {t.connect.openOrInstall}
-              </a>
-              .
-            </Notice>
+            <Notice>{missing ? t.connect.didNotOpen : t.connect.approve}</Notice>
           </div>
         ) : (
           <p className="text-sm text-muted">
             {t.connect.newHere}{" "}
-            <a href="https://metamask.app.link/" className="font-semibold underline">
+            <a href={APP_OR_STORE} className="font-semibold underline">
               {t.connect.install}
             </a>{" "}
             {t.connect.thenCreate}
