@@ -182,8 +182,18 @@ test("when the fee reserve is empty, the creator can top it up or a funded walle
 
   const gift = await openGift(browser, link, payer);
   await claim(gift, password);
+  const again = await openGift(browser, link, payer); // the same person, still looking at the same offer elsewhere
+  await claim(again, password);
+  const payLate = again.getByRole("button", { name: "Pay the fee and claim" });
+  await expect(payLate).toBeVisible();
   await gift.getByRole("button", { name: "Pay the fee and claim" }).click();
   await expect(gift.getByRole("heading", { name: "0.5 ETH is yours" })).toBeVisible();
+
+  let asked = 0;
+  again.on("request", (r) => void (r.postData()?.includes("eth_sendTransaction") && asked++));
+  await payLate.click(); // the gift has arrived by now, so there is nothing to pay
+  await expect(again.getByRole("heading", { name: "0.5 ETH is yours" })).toBeVisible();
+  expect(asked).toBe(0);
 
   await page.reload();
   const connect = page.getByRole("button", { name: "Connect wallet" });
@@ -238,6 +248,17 @@ test("a payment that cannot be confirmed is never offered twice", async ({ page 
   await expect(page.getByText("You declined the request in your wallet.")).toBeVisible();
   expect(paid).toBe(0);
 
+  // A second tab that already has a bucket ready to pay for.
+  const early = await page.context().newPage();
+  await installWallet(early, creator);
+  early.on("request", (r) => void (r.postData()?.includes("eth_sendTransaction") && paid++));
+  await early.goto("/new");
+  await early.getByRole("button", { name: "Connect wallet" }).or(early.getByLabel("Number of gifts")).click();
+  await early.getByLabel("Amount in each gift").fill("0.02");
+  await early.getByRole("button", { name: "Continue" }).click();
+  const unused = (await early.getByTestId("password").textContent())!.trim();
+  await early.getByLabel("I have saved the password").check();
+
   await page.getByRole("button", { name: "Create bucket" }).click();
   const checking = page.getByRole("heading", { name: "We are still checking your payment" });
   await expect(checking).toBeVisible();
@@ -246,8 +267,20 @@ test("a payment that cannot be confirmed is never offered twice", async ({ page 
   await noSidewaysScroll(page);
   await shot(page, "11-checking-payment");
 
-  await page.reload(); // still remembered
+  await early.getByRole("button", { name: "Create bucket" }).click();
+  await expect(early.getByRole("heading", { name: "We are still checking your payment" })).toBeVisible();
+  await expect(early.getByText(unused, { exact: true })).toHaveCount(0); // it opens nothing
+  await expect(early.getByText("Keep the password you saved")).toBeVisible();
+  await early.close();
+
+  // Another wallet paying in the same browser must not disturb this payment.
+  const neighbour = await page.context().newPage();
+  await createBucket(neighbour, "0xa0Ee7A142d267C1f36714E4a8F75612F20a79720", { token: "ETH", count: "1", amount: "0.01" });
+  await neighbour.close();
+
+  await page.reload(); // still remembered, with its own password
   await expect(checking).toBeVisible();
+  await expect(page.getByText(password, { exact: true })).toBeVisible();
 
   const other = await page.context().newPage(); // a new tab knows about it too, but not the password
   await installWallet(other, creator);

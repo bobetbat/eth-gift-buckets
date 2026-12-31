@@ -5,7 +5,6 @@ import {
   type Hash,
   type Hex,
   HttpRequestError,
-  InsufficientFundsError,
   type LocalAccount,
   type PublicClient,
   TimeoutError,
@@ -85,7 +84,8 @@ export type ClaimResult = { paid: true; hash?: Hash } | { paid: false; reason: "
 
 /**
  * Submits a claim from the bucket's own claim key, which the creator funded. It is not paid when the reserve is too
- * low ("empty") or when it is still waiting after five minutes ("slow"), and then it may yet arrive. Success is read from the contract, so it holds however the claim got there.
+ * low ("empty") or when it is still waiting after five minutes ("slow"), and then it may yet arrive. Success is read
+ * from the contract, so it holds however the claim got there.
  *
  * Everyone claiming shares this key and its transaction order. A new claim joins the end of the line. If the line
  * stops moving, the first place is sent again with a higher fee, so one low-priced claim cannot block the rest.
@@ -169,11 +169,9 @@ export async function claimFromReserve(
           (hash) => sent.push({ hash, nonce }),
         );
         movedAt = Date.now();
-      } catch (error) {
+      } catch {
         sent = sent.slice(0, -1); // refused outright, so it is not waiting anywhere
-        if (causedBy(error, InsufficientFundsError) && !waiting && pending <= line)
-          return { paid: false, reason: "empty" };
-        // Otherwise someone else took this place, or a higher fee is needed. Look again.
+        // Someone else took this place, their claims hold the reserve for now, or a higher fee is needed. Look again.
       }
     } catch (error) {
       if (contractErrorName(error) === "AlreadyClaimed") return await landed();

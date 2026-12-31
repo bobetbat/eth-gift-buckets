@@ -12,7 +12,7 @@ import { claimFeeReserve } from "@/lib/fees";
 import { formatAmount, formatBalance, formatUsd, parseAmount } from "@/lib/format";
 import { contract, usePrices, useWallet } from "@/lib/hooks";
 import { deriveClaimAccount, generatePassword, randomSalt } from "@/lib/password";
-import { type Payment, recallPayment, rememberPassword, rememberPayment } from "@/lib/session";
+import { type Payment, forgetPayment, recallPayment, rememberPassword, rememberPayment } from "@/lib/session";
 import { Unconfirmed, bucketFrom, confirmed } from "@/lib/tx";
 import { Button, CopyButton, GiftSlots, Notice } from "./ui";
 
@@ -72,9 +72,25 @@ export function CreateBucket() {
   const noFeeEth = !tooMuch && total > ZERO && ethBalance.data !== undefined && ethNeeded > ethBalance.data.value;
   const valid = count >= 1 && count <= MAX_GIFTS && amount > ZERO && amount <= MAX_AMOUNT && !tooMuch && !noFeeEth;
 
-  function keepPayment(next: Payment | undefined) {
+  function keepPayment(next: Payment) {
     rememberPayment(next);
     setPayment(next);
+  }
+
+  function dropPayment(old: Payment) {
+    forgetPayment(old);
+    setPayment(undefined);
+  }
+
+  /** Another tab may have paid since this page opened. Shows that payment instead of making a second one. */
+  function alreadyPaying() {
+    const unfinished = recallPayment(address);
+    if (!unfinished) return false;
+    setPayment(unfinished);
+    setPassword("");
+    setSaved(false);
+    setProgress("");
+    return true;
   }
 
   /** Opens the bucket once the payment is confirmed. While that is unknown, the page never offers to pay again. */
@@ -84,11 +100,11 @@ export function CreateBucket() {
     try {
       const bucketId = await bucketFrom(config, paid);
       if (paid.password) rememberPassword(bucketId, paid.password);
-      rememberPayment(undefined);
+      forgetPayment(paid);
       router.push(pathTo(`/buckets/${bucketId}`));
     } catch (e) {
       if (!(e instanceof Unconfirmed)) {
-        keepPayment(undefined);
+        dropPayment(paid);
         setPassword(paid.password ?? "");
         setError(readableError(e));
       }
@@ -99,6 +115,7 @@ export function CreateBucket() {
   async function submit() {
     if (!address || claimFees === undefined) return;
     setError("");
+    if (alreadyPaying()) return;
     try {
       if (getConnection(config).chainId !== chain.id) {
         setProgress(`Switch to ${chain.name} in your wallet`);
@@ -136,6 +153,7 @@ export function CreateBucket() {
         }
       }
 
+      if (alreadyPaying()) return;
       setProgress(`${isEth ? "" : "Step 2 of 2: "}Confirm ${formatAmount(total, token)} plus ${formatBalance(claimFees, ETH)} for claim fees in your wallet`);
       const paid: Payment = { creator: address, claimKey, password };
       rememberPayment(paid); // before asking, in case this tab closes while the wallet is open
@@ -151,7 +169,8 @@ export function CreateBucket() {
         const refused =
           e instanceof BaseError &&
           e.walk((cause) => cause instanceof UserRejectedRequestError || cause instanceof InsufficientFundsError);
-        keepPayment(refused ? undefined : paid); // any other error leaves it unclear whether the wallet sent it
+        if (refused) dropPayment(paid);
+        else keepPayment(paid); // any other error leaves it unclear whether the wallet sent it
         throw e;
       }
       keepPayment({ ...paid, hash });
@@ -226,7 +245,7 @@ export function CreateBucket() {
             variant="secondary"
             className="mt-3"
             onClick={() => {
-              keepPayment(undefined);
+              dropPayment(payment);
               setPassword("");
               setSaved(false);
               setError("");

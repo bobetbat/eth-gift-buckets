@@ -137,6 +137,10 @@ export function ClaimGift({ id: idText }: { id: string }) {
   async function payOwnFee({ recipient, signature }: Signed) {
     setError("");
     try {
+      // The earlier claim may have arrived while this person was deciding. Then there is no fee to pay.
+      setProgress("Checking whether your gift arrived");
+      if (await readContract(config, { ...contract, functionName: "hasClaimed", args: [bucketId, recipient] }))
+        return setDone({ recipient });
       if (getConnection(config).chainId !== chain.id) {
         setProgress(`Switch to ${chain.name}`);
         await switchChain(config, { chainId: chain.id });
