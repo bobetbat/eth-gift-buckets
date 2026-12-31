@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { pathTo, tokenOf } from "@/lib/config";
-import { formatAmount, formatUsd } from "@/lib/format";
+import { ETH, pathTo, tokenOf } from "@/lib/config";
 import { useMyBuckets, usePrices, useWallet } from "@/lib/hooks";
 import { bucketStatus } from "@/lib/status";
+import { useLang } from "./language";
 import { Button, ButtonLink, GiftSlots, Notice, Skeleton } from "./ui";
 
 export function BucketList() {
+  const { t, formatAmount, formatUsd } = useLang();
   const { address } = useWallet();
   const { items, isError, retry } = useMyBuckets(address);
   const prices = usePrices();
@@ -15,15 +16,15 @@ export function BucketList() {
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold">My buckets</h1>
-        {Boolean(items?.length) && <ButtonLink href={pathTo("/new")}>New bucket</ButtonLink>}
+        <h1 className="text-2xl font-bold">{t.list.title}</h1>
+        {Boolean(items?.length) && <ButtonLink href={pathTo("/new")}>{t.list.create}</ButtonLink>}
       </div>
 
       {isError ? (
         <div className="mt-6 grid gap-3 sm:justify-start">
-          <Notice tone="error">Your buckets could not be loaded. Your funds are not affected.</Notice>
+          <Notice tone="error">{t.list.failed}</Notice>
           <Button variant="secondary" onClick={() => retry()}>
-            Load again
+            {t.list.retry}
           </Button>
         </div>
       ) : !items ? (
@@ -33,12 +34,12 @@ export function BucketList() {
         </div>
       ) : items.length === 0 ? (
         <div className="mt-6 rounded-2xl bg-sunken p-6 sm:p-10">
-          <h2 className="text-xl font-bold">Make your first bucket</h2>
+          <h2 className="text-xl font-bold">{t.list.first}</h2>
           <p className="mt-2 max-w-prose text-muted">
-            Pick a token, how many gifts to give and how much goes in each one. For example, 5 gifts of 0.01 ETH.
+            {t.list.firstText(formatAmount(BigInt(10) ** BigInt(16), ETH))}
           </p>
           <ButtonLink href={pathTo("/new")} className="mt-5">
-            New bucket
+            {t.list.create}
           </ButtonLink>
         </div>
       ) : (
@@ -60,17 +61,17 @@ export function BucketList() {
                       {bucket.giftCount} × {formatAmount(bucket.amountPerGift, token)}
                     </p>
                     <p className="text-sm text-muted">
-                      Bucket {bucket.id.toString()} · {status}
+                      {t.bucket(bucket.id)} · {t.status[status]}
                     </p>
                   </div>
                   <div className="grid gap-1.5">
                     <GiftSlots total={bucket.giftCount} claimed={bucket.claimedCount} closed={bucket.closed} />
                     <p className="text-sm text-muted">
-                      {bucket.claimedCount} of {bucket.giftCount} claimed
+                      {t.claimedOf(bucket.claimedCount, bucket.giftCount)}
                     </p>
                   </div>
                   <div className="text-sm sm:text-right">
-                    <p className="font-semibold">{formatAmount(left, token)} left</p>
+                    <p className="font-semibold">{t.left(formatAmount(left, token))}</p>
                     {left > BigInt(0) && (
                       <p className="text-muted">{formatUsd(left, token, prices?.[token.symbol])}</p>
                     )}

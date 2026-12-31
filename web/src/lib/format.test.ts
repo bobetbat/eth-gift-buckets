@@ -14,5 +14,5 @@ test("amounts accept a dot or comma as the decimal point and refuse anything unc
 
 test("a token missing from the settings is never shown as ETH", () => {
   const other = "0x1111111111111111111111111111111111111111";
-  expect(formatAmount(20_000_000n, tokenOf(other))).toBe(`20,000,000 units of ${other}`);
+  expect(formatAmount(20_000_000n, tokenOf(other), "en")).toBe(`20,000,000 units of ${other}`);
 });

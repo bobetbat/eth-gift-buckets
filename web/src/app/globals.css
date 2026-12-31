@@ -52,14 +52,18 @@
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
   --color-note-soft: var(--note-soft);
-  --font-sans: var(--font-figtree);
+  --font-sans: var(--font-ui);
 }
 
 @layer base {
+  :root { --font-ui: var(--font-figtree); }
+  :lang(ru) { --font-ui: var(--font-onest); }
+  body, button:lang(ru) {
+    font-family: var(--font-ui), system-ui, sans-serif;
+  }
   body {
     background: var(--page);
     color: var(--ink);
-    font-family: var(--font-sans), system-ui, sans-serif;
     -webkit-tap-highlight-color: transparent;
   }
   h1, h2, h3 { text-wrap: balance; }

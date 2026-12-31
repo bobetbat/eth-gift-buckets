@@ -1,12 +1,15 @@
 import type { Metadata } from "next";
 import { CreateBucket } from "@/components/create-bucket";
 import { RequireWallet } from "@/components/creator-wallet";
+import { requestMessages } from "@/lib/request-lang";
 
-export const metadata: Metadata = { title: "New bucket" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await requestMessages()).titles.create };
+}
 
 export default function Page() {
   return (
-    <RequireWallet intro={<h1 className="text-2xl font-bold">Connect your wallet to make a bucket</h1>}>
+    <RequireWallet page="create">
       <CreateBucket />
     </RequireWallet>
   );

@@ -19,8 +19,9 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { giftBucketsAbi as abi } from "./abi";
 import { contractAddress } from "./config";
-import { contractErrorName } from "./errors";
+import { contractErrorName, readableError } from "./errors";
 import { claimFeeReserve, claimFromReserve } from "./fees";
+import { messages } from "./i18n";
 import { claimTypedData } from "./password";
 import { bucketFrom, confirmed } from "./tx";
 import { wagmiConfig as config } from "./wagmi";
@@ -337,7 +338,7 @@ test("a transaction cancelled in the wallet is never reported as done", async ()
   void waiting.catch(() => {});
   await vi.advanceTimersByTimeAsync(5_000);
   node.accept(await transfer(0n, node.key.address, node.baseFee * 3n));
-  expect(String((await settle(waiting)).error)).toContain("cancelled in your wallet");
+  expect(readableError((await settle(waiting)).error, messages.en)).toContain("cancelled in your wallet");
 });
 
 test("a paid bucket is found by its claim key when its receipt cannot be read", async () => {
@@ -345,6 +346,6 @@ test("a paid bucket is found by its claim key when its receipt cannot be read", 
   const payment = { creator: node.key.address, claimKey: node.key.address, password: "", hash: zeros };
   expect((await success(bucketFrom(config, payment))).value).toBe(1n);
   const other = await settle(bucketFrom(config, { ...payment, claimKey: person() }));
-  expect(String(other.error)).toContain("could not confirm it yet");
+  expect(readableError(other.error, messages.en)).toContain("could not confirm it yet");
 });
 

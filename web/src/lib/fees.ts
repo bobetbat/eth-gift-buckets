@@ -195,6 +195,6 @@ export async function returnReserve(config: Config, account: LocalAccount, creat
   ]);
   const price = fees.price * BigInt(2);
   const value = balance - gas * price;
-  if (value <= BigInt(0)) throw new AppError("What is left is less than the network fee to send it.");
+  if (value <= BigInt(0)) throw new AppError("tooLittleLeft");
   await confirmed(config, await send(client, account, { to: creator, value, gas, nonce, price, tip: fees.tip }));
 }
