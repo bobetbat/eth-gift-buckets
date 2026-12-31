@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import { BaseError, type Hash, InsufficientFundsError, UserRejectedRequestError, erc20Abi } from "viem";
-import { useBalance, useConfig, useReadContract } from "wagmi";
+import { ConnectorAccountNotFoundError, useBalance, useConfig, useReadContract } from "wagmi";
 import { getConnection, readContract, switchChain, writeContract } from "wagmi/actions";
 import { ETH, chain, contractAddress, pathTo, tokens } from "@/lib/config";
 import { readableError } from "@/lib/errors";
@@ -127,7 +127,7 @@ export function CreateBucket() {
       const claimKey = (await deriveClaimAccount(password, salt)).address;
 
       if (!isEth) {
-        const erc20 = { address: token.address, abi: erc20Abi, chainId: chain.id } as const;
+        const erc20 = { address: token.address, abi: erc20Abi, chainId: chain.id, account: address } as const;
         const allowance = await readContract(config, {
           ...erc20,
           functionName: "allowance",
@@ -161,14 +161,16 @@ export function CreateBucket() {
       try {
         hash = await writeContract(config, {
           ...contract,
+          account: address, // the wallet that started, even if another one is picked meanwhile
           functionName: "createBucket",
           args: [token.address, amount, count, claimKey, salt, claimFees],
           value: ethNeeded,
         });
       } catch (e) {
         const refused =
-          e instanceof BaseError &&
-          e.walk((cause) => cause instanceof UserRejectedRequestError || cause instanceof InsufficientFundsError);
+          e instanceof ConnectorAccountNotFoundError || // stopped before the wallet was asked
+          (e instanceof BaseError &&
+            e.walk((cause) => cause instanceof UserRejectedRequestError || cause instanceof InsufficientFundsError));
         if (refused) dropPayment(paid);
         else keepPayment(paid); // any other error leaves it unclear whether the wallet sent it
         throw e;

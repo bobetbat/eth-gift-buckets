@@ -1,4 +1,5 @@
 import { BaseError, ContractFunctionRevertedError, InsufficientFundsError, UserRejectedRequestError } from "viem";
+import { ConnectorAccountNotFoundError } from "wagmi";
 
 const messages: Record<string, string> = {
   AlreadyClaimed: "This wallet has already claimed a gift from this bucket.",
@@ -25,6 +26,8 @@ export function readableError(error: unknown): string {
     if (error.walk((e) => e instanceof InsufficientFundsError))
       return "Your wallet does not have enough ETH for this and the network fee.";
   }
+  if (error instanceof ConnectorAccountNotFoundError)
+    return "Your wallet changed to a different account, so the bucket was not created. Check which one is connected, then try again.";
   const known = messageFor(contractErrorName(error));
   if (known) return known;
   if (error instanceof AppError) return error.message;

@@ -339,6 +339,40 @@ test("a payment that cannot be confirmed is never offered twice", async ({ page 
   expect(await count()).toBe(before + 1);
 });
 
+test("switching wallets halfway never pays from the wrong one", async ({ page }, info) => {
+  const other = creators[info.project.name][1];
+  const abi = parseAbi([
+    "struct Bucket { address creator; uint96 amountPerGift; address token; uint32 giftCount; uint32 claimedCount; bool closed; address claimKey; bytes32 salt; }",
+    "function getBucket(uint256) view returns (Bucket)",
+  ]);
+  /** Approves the tokens as the first wallet. The person then picks other accounts before the payment. */
+  const create = async (pickAfterNext: string[]) => {
+    await page.goto("/new");
+    const connect = page.getByRole("button", { name: "Connect wallet" });
+    const token = page.getByLabel("Token");
+    await expect(connect.or(token)).toBeVisible();
+    if (await connect.isVisible()) await connect.click();
+    await token.selectOption("USDC");
+    await page.getByLabel("Number of gifts").fill("2");
+    await page.getByLabel("Amount in each gift").fill("1.25");
+    await page.getByRole("button", { name: "Continue" }).click();
+    await page.getByLabel("I have saved the password").check();
+    await page.evaluate((next) => Object.assign(window, { pickAfterNext: next }), pickAfterNext);
+    await page.getByRole("button", { name: "Create bucket" }).click();
+  };
+  await installWallet(page, holder);
+
+  await create([other, holder]);
+  await page.waitForURL(/\/buckets\/\d+$/);
+  const id = BigInt(page.url().split("/").pop()!);
+  const bucket = await chain.readContract({ address: gifts, abi, functionName: "getBucket", args: [id] });
+  expect(bucket.creator).toBe(holder);
+
+  await create([other]); // the first wallet is no longer connected at all
+  await expect(page.getByText("Your wallet changed to a different account")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Save the gift password" })).toBeVisible(); // nothing to wait for
+});
+
 test("the corner menu switches between networks and never mixes them", async ({ page, browser }) => {
   const sepolia: string[] = [];
   const local: string[] = [];
