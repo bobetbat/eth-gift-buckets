@@ -9,6 +9,13 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  // Testnet uses the same pages. The app reads the network from the address, see src/lib/config.ts.
+  async rewrites() {
+    return [
+      { source: "/testnet", destination: "/" },
+      { source: "/testnet/:path*", destination: "/:path*" },
+    ];
+  },
   async headers() {
     return [
       {

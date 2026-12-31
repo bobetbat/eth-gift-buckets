@@ -28,7 +28,7 @@ export function readableError(error: unknown): string {
   const known = messageFor(contractErrorName(error));
   if (known) return known;
   if (error instanceof AppError) return error.message;
-  return "Something went wrong. Nothing was lost; please try again.";
+  return "Something went wrong. Check your connection, then try again.";
 }
 
 /** An error whose message is already written for the person using the app. */

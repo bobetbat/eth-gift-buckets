@@ -1,5 +1,5 @@
-import { type Browser, type Page, expect, test } from "@playwright/test";
-import { createPublicClient, erc20Abi, http, parseAbi, parseEther } from "viem";
+import { type APIRequestContext, type Browser, type Page, expect, test } from "@playwright/test";
+import { createPublicClient, encodeFunctionData, erc20Abi, http, parseAbi, parseEther } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { installWallet } from "./wallet";
 
@@ -10,6 +10,11 @@ const creators = {
   phone: ["0x70997970C51812dc3A010C7d01b50e0d17dc79C8", "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"],
   desktop: ["0x90F79bf6EB2c4f870365E785982E1f101E93b906", "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65"],
 } as Record<string, string[]>;
+
+// Third contract the local script deploys, so its address never changes.
+const gifts = "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0";
+const rpc = (page: { request: APIRequestContext }, method: string, params: unknown[]) =>
+  page.request.post("http://127.0.0.1:8555", { data: { jsonrpc: "2.0", id: 1, method, params } });
 
 const newWallet = () => privateKeyToAccount(generatePrivateKey()).address;
 const shot = (page: Page, name: string) =>
@@ -133,6 +138,8 @@ test("USDT bucket: approve and create, claim until empty", async ({ page, browse
   await request.post("http://127.0.0.1:8555", {
     data: { jsonrpc: "2.0", id: 1, method: "eth_sendTransaction", params: [{ from: holder, to: tokens.usdt, data: transferData(creator, 40_000_000n) }] },
   });
+  // An approval left over from before. USDT refuses a new one until it is cleared.
+  await rpc(page, "eth_sendTransaction", [{ from: creator, to: tokens.usdt, data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [gifts, 1n] }) }]);
   const { password, link } = await createBucket(page, creator, { token: "USDT", count: "2", amount: "20" });
   const usdt = (who: `0x${string}`) =>
     chain.readContract({ address: tokens.usdt, abi: erc20Abi, functionName: "balanceOf", args: [who] });
@@ -200,14 +207,109 @@ test("people claiming at the same moment all get their gift", async ({ page, bro
   for (const address of wallets) expect(await chain.getBalance({ address })).toBe(parseEther("0.001"));
 });
 
+test("a payment that cannot be confirmed is never offered twice", async ({ page }, info) => {
+  const creator = info.project.name === "phone" ? "0x14dC79964da2C08b23698B3D3cc7Ca32193d9955" : "0x23618e81E3f5cdF7f54C3d65f7FBc0aBf5B21E8f";
+  const count = async () =>
+    (await chain.readContract({ address: gifts, abi: parseAbi(["function bucketIdsOf(address) view returns (uint256[])"]), functionName: "bucketIdsOf", args: [creator] })).length;
+  const before = await count();
+  let offline = false;
+  let paid = 0;
+  await page.route("http://127.0.0.1:8555/", async (route) => {
+    const body = route.request().postData() ?? "";
+    if (body.includes("eth_sendTransaction")) {
+      paid++;
+      await route.continue();
+      offline = true; // the payment arrives, but nothing that would confirm it can be read
+    } else if (offline && /eth_getTransactionReceipt|eth_call/.test(body)) await route.fulfill({ status: 429, body: "rate limited" });
+    else await route.continue();
+  });
+
+  await installWallet(page, creator, { wrongNetwork: true }); // the app has to switch the network first
+  await page.goto("/new");
+  await page.getByRole("button", { name: "Connect wallet" }).click();
+  await page.getByLabel("Number of gifts").fill("2");
+  await page.getByLabel("Amount in each gift").fill("0.01");
+  await page.getByRole("button", { name: "Continue" }).click();
+  const password = (await page.getByTestId("password").textContent())!.trim();
+  await page.getByLabel("I have saved the password").check();
+
+  await page.evaluate(() => Object.assign(window, { declineNext: true }));
+  await page.getByRole("button", { name: "Create bucket" }).click();
+  await expect(page.getByText("You declined the request in your wallet.")).toBeVisible();
+  expect(paid).toBe(0);
+
+  await page.getByRole("button", { name: "Create bucket" }).click();
+  const checking = page.getByRole("heading", { name: "We are still checking your payment" });
+  await expect(checking).toBeVisible();
+  await expect(page.getByText(password, { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Create bucket" })).toHaveCount(0);
+  await noSidewaysScroll(page);
+  await shot(page, "11-checking-payment");
+
+  await page.reload(); // still remembered
+  await expect(checking).toBeVisible();
+  offline = false;
+  await page.getByRole("button", { name: "Check again" }).click();
+  await page.waitForURL(/\/buckets\/\d+$/);
+  await expect(page.getByText(password, { exact: true })).toBeVisible();
+  expect(paid).toBe(1);
+  expect(await count()).toBe(before + 1);
+});
+
+test("the corner menu switches between networks and never mixes them", async ({ page, browser }) => {
+  const sepolia: string[] = [];
+  const local: string[] = [];
+  const track = async (target: Page) => {
+    await target.route("https://ethereum-sepolia-rpc.publicnode.com/**", async (route) => {
+      sepolia.push(route.request().postData() ?? "");
+      await route.fulfill({ status: 503, body: "" });
+    });
+    target.on("request", (r) => r.url().startsWith("http://127.0.0.1:8555") && local.push(r.postData() ?? ""));
+  };
+  await track(page);
+  await installWallet(page, holder);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Connect wallet" }).click();
+  await expect(page.getByRole("heading", { name: "My buckets" })).toBeVisible();
+  await expect(page.getByText("Test network. Nothing here has real value.")).toHaveCount(0);
+  await page.getByLabel("Menu").click();
+  await expect(page.getByRole("link", { name: /Local test network/ })).toHaveAttribute("aria-current", "true");
+  await noSidewaysScroll(page);
+  await shot(page, "12-menu");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("link", { name: /Sepolia testnet/ })).toBeHidden();
+
+  await page.getByLabel("Menu").click();
+  local.length = 0;
+  await page.getByRole("link", { name: /Sepolia testnet/ }).click();
+  await page.waitForURL(/\/testnet$/);
+  await expect(page.getByText("Test network. Nothing here has real value.")).toBeVisible();
+  await expect(page.getByText("Your buckets could not be loaded.")).toBeVisible();
+  expect(sepolia.join().toLowerCase()).toContain("556b7091e8f74544bdebed02bf3f153854934ba8");
+  expect(local.join().toLowerCase()).not.toContain("eth_call");
+  await shot(page, "13-testnet");
+
+  await page.goto("/testnet/new");
+  await expect(page.getByLabel("Token").locator("option")).toHaveText([/^ETH/, /^USDC/]);
+  await expect(page.getByRole("link", { name: "Gift Buckets, my buckets" })).toHaveAttribute("href", "/testnet");
+  await page.getByLabel("Menu").click();
+  await page.getByRole("link", { name: /Local test network/ }).click();
+  await page.waitForURL(/3210\/$/);
+  await expect(page.getByText("Test network. Nothing here has real value.")).toHaveCount(0);
+
+  const gift = await (await browser.newContext()).newPage();
+  await track(gift);
+  await gift.goto("/testnet/gift/1");
+  await expect(gift.getByText("Test network. Nothing here has real value.")).toBeVisible();
+  await expect(gift.getByLabel("Menu")).toHaveCount(0); // recipients see no creator controls
+});
+
 async function claimKeyOf(link: string) {
   const abi = parseAbi([
     "struct Bucket { address creator; uint96 amountPerGift; address token; uint32 giftCount; uint32 claimedCount; bool closed; address claimKey; bytes32 salt; }",
     "function getBucket(uint256) view returns (Bucket)",
   ]);
-  // Third contract the local script deploys, so its address never changes.
-  const address = "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0";
-  return (await chain.readContract({ address, abi, functionName: "getBucket", args: [BigInt(link.split("/").pop()!)] })).claimKey;
+  return (await chain.readContract({ address: gifts, abi, functionName: "getBucket", args: [BigInt(link.split("/").pop()!)] })).claimKey;
 }
 
 async function tokenAddresses() {

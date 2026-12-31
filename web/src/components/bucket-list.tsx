@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ETH, tokenOf } from "@/lib/config";
+import { pathTo, tokenOf } from "@/lib/config";
 import { formatAmount, formatUsd } from "@/lib/format";
 import { useMyBuckets, usePrices, useWallet } from "@/lib/hooks";
 import { bucketStatus } from "@/lib/status";
@@ -16,7 +16,7 @@ export function BucketList() {
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold">My buckets</h1>
-        {Boolean(items?.length) && <ButtonLink href="/new">New bucket</ButtonLink>}
+        {Boolean(items?.length) && <ButtonLink href={pathTo("/new")}>New bucket</ButtonLink>}
       </div>
 
       {isError ? (
@@ -37,14 +37,14 @@ export function BucketList() {
           <p className="mt-2 max-w-prose text-muted">
             Pick a token, how many gifts to give and how much goes in each one. For example, 5 gifts of 0.01 ETH.
           </p>
-          <ButtonLink href="/new" className="mt-5">
+          <ButtonLink href={pathTo("/new")} className="mt-5">
             New bucket
           </ButtonLink>
         </div>
       ) : (
         <ul className="mt-6 divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
           {items.map((bucket) => {
-            const token = tokenOf(bucket.token) ?? ETH;
+            const token = tokenOf(bucket.token);
             const status = bucketStatus(bucket);
             const left = bucket.closed
               ? BigInt(0)
@@ -52,7 +52,7 @@ export function BucketList() {
             return (
               <li key={bucket.id.toString()}>
                 <Link
-                  href={`/buckets/${bucket.id}`}
+                  href={pathTo(`/buckets/${bucket.id}`)}
                   className="grid gap-3 p-4 transition-colors duration-150 hover:bg-sunken/60 focus-visible:-outline-offset-2 sm:grid-cols-[1fr_12rem_9rem] sm:items-center sm:gap-6 sm:p-5"
                 >
                   <div>

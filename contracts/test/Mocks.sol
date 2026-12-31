@@ -55,6 +55,7 @@ contract Reenterer {
     bytes private payload;
     bool public attempted;
     bool public succeeded;
+    bytes4 public failure;
 
     constructor(GiftBuckets gifts_) {
         gifts = gifts_;
@@ -74,7 +75,8 @@ contract Reenterer {
 
     receive() external payable {
         attempted = true;
-        (bool ok,) = address(gifts).call(payload);
+        (bool ok, bytes memory result) = address(gifts).call(payload);
         if (ok) succeeded = true;
+        else failure = bytes4(result);
     }
 }

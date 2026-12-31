@@ -1,6 +1,6 @@
 # ETH Gift Buckets: plan
 
-Status, 2026-12-31: the contract and web app are written and tested on a local network. The contract is on Sepolia. No independent review has been done.
+Status, 2026-12-31: the contract is live on Ethereum mainnet and Sepolia. AI reviewers who did not write the code have checked the contract and web app. No professional audit has been done.
 
 ## Goal
 
@@ -47,6 +47,8 @@ There is no amount field and no network fee to pay. The first MetaMask connectio
 | `/buckets/[id]` | That bucket's creator | Progress, sharing, claims and withdrawal |
 | `/gift/[id]` | Recipients | The gift and one password field, with no links to creator pages |
 
+These pages use Ethereum mainnet. The same pages under `/testnet` use Sepolia and say so at the top. A menu in the corner of the creator pages switches between them.
+
 ## How the password is enforced
 
 The password never goes onchain. Bots could copy a plain password from a pending transaction and claim every gift.
@@ -73,7 +75,7 @@ One Solidity contract, [GiftBuckets.sol](contracts/src/GiftBuckets.sol), holds e
 
 The contract also lists each creator's bucket IDs, so the app can show "My buckets" without a separate index.
 
-Each action emits an event. If a creator loses their wallet, nobody can recover the unclaimed funds. Adding an administrator would fix that but would let the administrator take funds, so this plan does not.
+Each action emits an event. If a creator loses their wallet, nobody can recover the unclaimed funds. Withdrawals go only to the creating wallet, so a smart contract wallet that cannot receive ETH must not create an ETH bucket. Adding an administrator would fix that but would let the administrator take funds, so this plan does not.
 
 ### Tokens
 
@@ -104,12 +106,13 @@ New wallets have no ETH, so the creator pays for claims when creating the bucket
 
 - The creator approves one payment: the gifts plus a small fee reserve in ETH. The contract forwards the reserve to the bucket's claim key.
 - When someone claims, their browser derives that key from the password and uses it to pay the network fee.
+- Everyone claiming shares that key and its transaction order. If a claim gets stuck because fees rose, the next person's browser replaces it with a higher fee, and the replaced claim is sent again.
 - The reserve is three times the current price of the gas each claim may need. The creator can top it up, and can take back what is left with the gift password.
 - If the reserve runs out, anyone with ETH can submit the signed claim and pay the fee.
 
 Accepted risk: anyone who knows the password controls the reserve and could take it. It is small, and the gifts themselves stay protected by the contract.
 
-Claims measured on Sepolia use up to 571,000 gas, against about 144,000 under mainnet's current rules. Measure again before a mainnet launch.
+Claims measured on Sepolia use up to 571,000 gas, against about 144,000 under mainnet's current rules. The app reserves 800,000 per gift on every network, so open buckets keep working if mainnet adopts Sepolia's prices.
 
 ## What stays public
 
@@ -124,11 +127,11 @@ Wallet addresses, gift amounts and claim times are visible onchain to anyone. Th
 ## Build steps
 
 1. **Contract (done).** Contract, unit, fuzz, invariant and fork tests, and static analysis.
-2. **Web app (done, local only).** Creator and recipient screens, tested at phone and desktop sizes. Still to test on a phone inside the real MetaMask app.
-3. **Claim fees (done, local only).** Paid by the creator from a reserve on the bucket's claim key.
-4. **Test network.** Deploy to Sepolia. Run a full 5-gift bucket with people who have not used MetaMask.
-5. **Security review.** A reviewer who did not write the code checks the contract and app. Fix and retest.
-6. **Mainnet.** Verify the published source. Start with one small bucket before a $100 one. The owner reviews and signs every mainnet transaction.
+2. **Web app (done).** Creator and recipient screens, tested at phone and desktop sizes. Still to test on a phone inside the real MetaMask app.
+3. **Claim fees (done).** Paid by the creator from a reserve on the bucket's claim key.
+4. **Test network (done).** Deployed to Sepolia, and a 5-gift bucket was claimed through the live site. Still to do with people who have not used MetaMask.
+5. **Security review (done by AI reviewers).** They did not write the code. Their findings were fixed and rechecked.
+6. **Mainnet (contract deployed).** Publish the source on Etherscan. Start with one small bucket before a $100 one. The owner reviews and signs every mainnet transaction.
 
 Automated tests and an AI review do not equal a professional audit. Get one before opening the app to other creators or holding large sums.
 

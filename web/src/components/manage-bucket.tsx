@@ -7,8 +7,8 @@ import QRCode from "qrcode";
 import { type FormEvent, useEffect, useState } from "react";
 import type { Address, Hex } from "viem";
 import { useBalance, useConfig, useReadContract } from "wagmi";
-import { getConnection, sendTransaction, switchChain, waitForTransactionReceipt, writeContract } from "wagmi/actions";
-import { ETH, chain, explorerAddress, tokenOf } from "@/lib/config";
+import { getConnection, sendTransaction, switchChain, writeContract } from "wagmi/actions";
+import { ETH, chain, explorerAddress, pathTo, tokenOf } from "@/lib/config";
 import { AppError, readableError } from "@/lib/errors";
 import { claimFeeReserve, returnReserve } from "@/lib/fees";
 import { formatAmount, formatBalance, formatUsd, shortAddress } from "@/lib/format";
@@ -16,6 +16,7 @@ import { contract, parseBucketId, useBucket, usePrices, useWallet } from "@/lib/
 import { deriveClaimAccount } from "@/lib/password";
 import { recallPassword } from "@/lib/session";
 import { bucketStatus } from "@/lib/status";
+import { Unconfirmed, confirmed } from "@/lib/tx";
 import { Button, ButtonLink, CopyButton, GiftSlots, Notice, Skeleton } from "./ui";
 
 export function ManageBucket({ id: idText }: { id: string }) {
@@ -36,7 +37,7 @@ export function ManageBucket({ id: idText }: { id: string }) {
         <p className="mt-2 text-muted">
           Only the wallet that created a bucket can manage it. Check that the right wallet is connected.
         </p>
-        <ButtonLink href="/" className="mt-5">
+        <ButtonLink href={pathTo("/")} className="mt-5">
           See my buckets
         </ButtonLink>
       </section>
@@ -45,7 +46,7 @@ export function ManageBucket({ id: idText }: { id: string }) {
   if (!bucket) return <Skeleton className="h-72" />;
 
   const bucketId = id;
-  const token = tokenOf(bucket.token) ?? ETH;
+  const token = tokenOf(bucket.token);
   const status = bucketStatus(bucket);
   const open = status === "Open";
   const left = open ? bucket.amountPerGift * BigInt(bucket.giftCount - bucket.claimedCount) : BigInt(0);
@@ -60,8 +61,7 @@ export function ManageBucket({ id: idText }: { id: string }) {
       setProgress("Confirm in your wallet");
       const hash = await writeContract(config, { ...contract, functionName: "withdraw", args: [bucketId] });
       setProgress("Withdrawing");
-      const receipt = await waitForTransactionReceipt(config, { hash, chainId: chain.id });
-      if (receipt.status !== "success") throw new AppError("The network rejected the withdrawal. Please try again.");
+      await confirmed(config, hash);
       await refetch();
       setConfirming(false);
       router.refresh();
@@ -74,7 +74,7 @@ export function ManageBucket({ id: idText }: { id: string }) {
 
   return (
     <>
-      <Link href="/" className="inline-flex min-h-11 items-center font-semibold text-brand hover:underline">
+      <Link href={pathTo("/")} className="inline-flex min-h-11 items-center font-semibold text-brand hover:underline">
         ← My buckets
       </Link>
       <h1 className="mt-1 text-2xl font-bold sm:text-3xl">
@@ -153,6 +153,7 @@ function ClaimFees({ bucketId, claimKey, salt, creator, claimsLeft }: ClaimFeesP
   const [password, setPassword] = useState(() => recallPassword(bucketId) ?? "");
   const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
+  const [unconfirmed, setUnconfirmed] = useState(false); // hides the button, so nobody pays twice
   const held = balance.data?.value;
   if (held === undefined || perGift === undefined) return null;
 
@@ -168,6 +169,7 @@ function ClaimFees({ bucketId, claimKey, salt, creator, claimsLeft }: ClaimFeesP
       await balance.refetch();
     } catch (e) {
       setError(readableError(e));
+      if (e instanceof Unconfirmed) setUnconfirmed(true);
     } finally {
       setProgress("");
     }
@@ -182,8 +184,7 @@ function ClaimFees({ bucketId, claimKey, salt, creator, claimsLeft }: ClaimFeesP
       setProgress("Confirm in your wallet");
       const hash = await sendTransaction(config, { to: claimKey, value: needed - held, chainId: chain.id });
       setProgress("Adding fees");
-      const receipt = await waitForTransactionReceipt(config, { hash, chainId: chain.id });
-      if (receipt.status !== "success") throw new AppError("The network rejected that transaction. Please try again.");
+      await confirmed(config, hash);
     });
 
   const takeBack = (event: FormEvent) => {
@@ -208,9 +209,11 @@ function ClaimFees({ bucketId, claimKey, salt, creator, claimsLeft }: ClaimFeesP
       {claimsLeft > 0 && low && (
         <div className="mt-3 grid justify-items-start gap-3">
           <Notice>This may not cover the gifts that are left.</Notice>
-          <Button variant="secondary" busy={Boolean(progress)} onClick={topUp}>
-            {progress || `Add ${formatBalance(needed - held, ETH)}`}
-          </Button>
+          {!unconfirmed && (
+            <Button variant="secondary" busy={Boolean(progress)} onClick={topUp}>
+              {progress || `Add ${formatBalance(needed - held, ETH)}`}
+            </Button>
+          )}
         </div>
       )}
       {worthReturning && (
@@ -241,7 +244,7 @@ function ClaimFees({ bucketId, claimKey, salt, creator, claimsLeft }: ClaimFeesP
 }
 
 function Share({ bucketId }: { bucketId: bigint }) {
-  const link = `${window.location.origin}/gift/${bucketId}`;
+  const link = `${window.location.origin}${pathTo(`/gift/${bucketId}`)}`;
   const [password] = useState(() => recallPassword(bucketId));
   const qr = useQuery({
     queryKey: ["qr", link],

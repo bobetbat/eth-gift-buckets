@@ -3,6 +3,7 @@ pragma solidity 0.8.28;
 
 import {Errors} from "@openzeppelin/contracts/utils/Errors.sol";
 import {Base} from "./Base.t.sol";
+import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {GiftBuckets} from "../src/GiftBuckets.sol";
 import {RejectsEth, Reenterer} from "./Mocks.sol";
 
@@ -295,5 +296,48 @@ contract GiftBucketsTest is Base {
         assertFalse(r.succeeded());
         assertEq(address(r).balance, 2 ether);
         assertEq(address(gifts).balance, 5 ether);
+    }
+
+    /// Each function that sends ETH must hold the guard itself, not just fail for another reason.
+    function test_GuardBlocksReentryFromEverySend() public {
+        bytes4 guard = ReentrancyGuard.ReentrancyGuardReentrantCall.selector;
+        uint256 other = createEth(1 ether, 5);
+        bytes[3] memory calls = [
+            abi.encodeCall(gifts.createBucket, (ETH, 1, 1, claimKey, SALT, 0)),
+            abi.encodeCall(gifts.claim, (other, alice, sign(other, alice))),
+            abi.encodeCall(gifts.withdraw, (other))
+        ];
+        for (uint256 i; i < calls.length; ++i) {
+            Reenterer r = new Reenterer(gifts);
+            r.setPayload(calls[i]);
+
+            vm.prank(creator);
+            gifts.createBucket{value: 1 ether + 1}(ETH, 1 ether, 1, address(r), SALT, 1);
+            assertEq(r.failure(), guard, "createBucket");
+
+            r = new Reenterer(gifts);
+            r.setPayload(calls[i]);
+            claim(other, address(r));
+            assertEq(r.failure(), guard, "claim");
+
+            r = new Reenterer(gifts);
+            r.setPayload(calls[i]);
+            uint256 id = r.create{value: 1 ether}(1 ether, 1, claimKey);
+            r.withdraw(id);
+            assertEq(r.failure(), guard, "withdraw");
+        }
+    }
+
+    function test_LargestBucketDoesNotOverflow() public {
+        uint96 amount = type(uint96).max;
+        uint32 count = type(uint32).max;
+        uint256 total = uint256(amount) * count;
+        vm.deal(creator, total + amount);
+        vm.prank(creator);
+        uint256 id = gifts.createBucket{value: total + amount}(ETH, amount, count, claimKey, SALT, amount);
+        assertEq(claimKey.balance, amount);
+        claim(id, alice);
+        assertEq(alice.balance, amount);
+        assertEq(gifts.remainingAmount(id), total - amount);
     }
 }

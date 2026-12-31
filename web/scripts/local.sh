@@ -20,8 +20,8 @@ gifts=$(deploy src/GiftBuckets.sol:GiftBuckets --constructor-args "[$usdc,$usdt]
 [ -n "$gifts" ] || { echo "Deployment failed" >&2; exit 1; }
 echo "GiftBuckets $gifts on $rpc"
 
-export NEXT_PUBLIC_CHAIN_ID=31337 NEXT_PUBLIC_RPC_URL="$rpc" NEXT_PUBLIC_SITE_URL="http://localhost:$port"
-export NEXT_PUBLIC_CONTRACT_ADDRESS="$gifts" NEXT_PUBLIC_USDC_ADDRESS="$usdc" NEXT_PUBLIC_USDT_ADDRESS="$usdt"
+export NEXT_PUBLIC_SITE_URL="http://localhost:$port" NEXT_PUBLIC_LOCAL_RPC_URL="$rpc"
+export NEXT_PUBLIC_LOCAL_CONTRACT="$gifts" NEXT_PUBLIC_LOCAL_USDC="$usdc" NEXT_PUBLIC_LOCAL_USDT="$usdt"
 if [ "${1:-}" = "--production" ]; then
   yarn next build
   yarn next start --port "$port"
