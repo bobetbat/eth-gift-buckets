@@ -10,7 +10,7 @@ import { Button, ButtonLink, GiftSlots, Notice, Skeleton } from "./ui";
 export function BucketList() {
   const { t, formatAmount, formatUsd } = useLang();
   const { address } = useWallet();
-  const { items, isError, retry } = useMyBuckets(address);
+  const { items, failed, retry } = useMyBuckets(address);
   const prices = usePrices();
 
   return (
@@ -20,7 +20,7 @@ export function BucketList() {
         {Boolean(items?.length) && <ButtonLink href={pathTo("/new")}>{t.list.create}</ButtonLink>}
       </div>
 
-      {isError ? (
+      {failed ? (
         <div className="mt-6 grid gap-3 sm:justify-start">
           <Notice tone="error">{t.list.failed}</Notice>
           <Button variant="secondary" onClick={() => retry()}>

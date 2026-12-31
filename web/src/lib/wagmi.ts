@@ -1,7 +1,8 @@
-import { createConfig, http } from "wagmi";
+import { createConfig } from "wagmi";
 import { injected, metaMask } from "wagmi/connectors";
-import { chain, rpcUrl } from "./config";
+import { chain } from "./config";
 import { dropUnfinishedRequest, openMetaMask } from "./metamask";
+import { firstToAnswer } from "./rpc";
 
 /**
  * Phone browsers have no wallet inside them. There, this connects to the MetaMask app through MetaMask's own relay, so
@@ -24,7 +25,7 @@ export const wagmiConfig = createConfig({
         }),
       ]
     : [injected()],
-  transports: { [chain.id]: http(rpcUrl) },
+  transports: { [chain.id]: firstToAnswer(chain.rpcUrls.default.http) },
   ssr: true,
 });
 

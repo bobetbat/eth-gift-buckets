@@ -27,7 +27,7 @@ export function ClaimGift({ id: idText }: { id: string }) {
   const wallet = useWallet();
   const { mutate: disconnect } = useDisconnect();
   const prices = usePrices();
-  const { data: bucket, isError, refetch } = useBucket(id);
+  const { data: bucket, missing, failed, refetch } = useBucket(id);
   const claimedBefore = useReadContract({
     ...contract,
     functionName: "hasClaimed",
@@ -44,10 +44,11 @@ export function ClaimGift({ id: idText }: { id: string }) {
 
   if (id === undefined)
     return <Message title={t.gift.brokenLink}>{t.gift.brokenLinkText}</Message>;
-  if (isError)
+  if (missing) return <Message title={t.gift.missing}>{t.gift.brokenLinkText}</Message>;
+  if (failed)
     return (
-      <Message title={t.gift.missing}>
-        {t.gift.missingText}
+      <Message title={t.gift.failed}>
+        {t.gift.failedText}
         <Button variant="secondary" className="mt-5 w-full" onClick={() => refetch()}>
           {t.gift.tryAgain}
         </Button>

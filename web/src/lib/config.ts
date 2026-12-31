@@ -2,16 +2,27 @@ import { type Address, type Chain, defineChain, zeroAddress } from "viem";
 import { mainnet, sepolia } from "viem/chains";
 
 export type Token = { symbol: string; name: string; address: Address; decimals: number; unknown?: true };
-type Network = { chain: Chain; rpcUrl: string; contractAddress: Address; tokens: Token[] };
+type Network = { chain: Chain; contractAddress: Address; tokens: Token[] };
 
 export const ETH: Token = { symbol: "ETH", name: "Ether", address: zeroAddress, decimals: 18 };
 const usdc = (address: Address): Token => ({ symbol: "USDC", name: "USD Coin", address, decimals: 6 });
 const usdt = (address: Address): Token => ({ symbol: "USDT", name: "Tether", address, decimals: 6 });
 
+/** Free public servers, asked in this order. Each has to answer browsers without a key. */
+const servedBy = (chain: Chain, ...http: string[]): Chain => ({ ...chain, rpcUrls: { default: { http } } });
+
 /** Each token list must match the one its contract was deployed with. */
 const live: Network = {
-  chain: mainnet,
-  rpcUrl: "https://ethereum-rpc.publicnode.com",
+  chain: servedBy(
+    mainnet,
+    "https://ethereum-rpc.publicnode.com",
+    "https://ethereum-public.nodies.app",
+    "https://ethereum.public.blockpi.network/v1/rpc/public",
+    "https://public-eth.nownodes.io",
+    "https://mainnet.rpc.buidlguidl.com",
+    "https://rpc.sentio.xyz/mainnet",
+    "https://ethereum.rpc.thirdweb.com",
+  ),
   contractAddress: "0x1683d24D6b8062A7696226b6B735750B44020d90",
   tokens: [
     ETH,
@@ -20,8 +31,14 @@ const live: Network = {
   ],
 };
 const testnet: Network = {
-  chain: sepolia,
-  rpcUrl: "https://ethereum-sepolia-rpc.publicnode.com",
+  chain: servedBy(
+    sepolia,
+    "https://ethereum-sepolia-rpc.publicnode.com",
+    "https://ethereum-sepolia-public.nodies.app",
+    "https://sepolia.drpc.org",
+    "https://rpc.sepolia.ethpandaops.io",
+    "https://sepolia.rpc.sentio.xyz",
+  ),
   contractAddress: "0x556b7091E8F74544BDeBEd02BF3f153854934BA8",
   tokens: [ETH, usdc("0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238")],
 };
@@ -36,7 +53,6 @@ const main: Network = localRpc
         nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
         rpcUrls: { default: { http: [localRpc] } },
       }),
-      rpcUrl: localRpc,
       contractAddress: process.env.NEXT_PUBLIC_LOCAL_CONTRACT as Address,
       tokens: [
         ETH,
@@ -51,7 +67,7 @@ const main: Network = localRpc
  * the page loads, and changing it always loads a new page. The server cannot see it: render it only once mounted.
  */
 export const onTestnet = typeof window !== "undefined" && /^\/testnet(\/|$)/i.test(window.location.pathname);
-export const { chain, rpcUrl, contractAddress, tokens } = onTestnet ? testnet : main;
+export const { chain, contractAddress, tokens } = onTestnet ? testnet : main;
 
 /** The address of a page on the current network. */
 export const pathTo = (page: string) => (onTestnet ? `/testnet${page === "/" ? "" : page}` : page);

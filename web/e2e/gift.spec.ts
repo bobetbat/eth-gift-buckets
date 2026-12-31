@@ -513,12 +513,52 @@ test("a creator can do everything in Russian", async ({ page }, info) => {
   }
 });
 
+test("a lost connection never looks like a wrong link, and the gift comes back by itself", async ({ page, browser }) => {
+  const { link } = await createBucket(page, holder, { token: "ETH", count: "1", amount: "0.001" });
+  // Only the page's own reads fail: a real wallet has its own connection.
+  const refuse = (target: Page) =>
+    target.route("http://127.0.0.1:8555/", (route) =>
+      /eth_call/.test(route.request().postData() ?? "") ? route.fulfill({ status: 429, body: "" }) : route.continue(),
+    );
+  const failedRead = (target: Page) => target.waitForResponse((r) => r.status() === 429, { timeout: 15_000 });
+
+  const gift = await openGift(browser, link);
+  await expect(gift.getByText("0.001 ETH")).toBeVisible();
+  await refuse(gift);
+  await failedRead(gift);
+  await gift.waitForTimeout(3_000); // long enough for the page to give up on this read
+  await expect(gift.getByText("0.001 ETH")).toBeVisible(); // what has loaded stays
+
+  await gift.reload();
+  await expect(gift.getByRole("heading", { name: "Your gift could not be loaded" })).toBeVisible();
+  await noSidewaysScroll(gift);
+  await shot(gift, "31-no-connection");
+  await gift.unroute("http://127.0.0.1:8555/");
+  await expect(gift.getByText("0.001 ETH")).toBeVisible(); // nobody pressed anything
+
+  await gift.goto("/gift/99999");
+  await expect(gift.getByRole("heading", { name: "We could not find this gift" })).toBeVisible();
+  await expect(gift.getByRole("button", { name: "Try again" })).toHaveCount(0);
+
+  await refuse(page);
+  await failedRead(page);
+  await page.waitForTimeout(3_000);
+  await expect(page.getByRole("button", { name: "Close and withdraw" })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("Your buckets could not be loaded.")).toBeVisible();
+  await expect(page.getByText("This bucket is not in your list")).toHaveCount(0);
+  await page.unroute("http://127.0.0.1:8555/");
+  await expect(page.getByRole("button", { name: "Close and withdraw" })).toBeVisible();
+});
+
 test("the corner menu switches between networks and never mixes them", async ({ page, browser }) => {
   const sepolia: string[] = [];
+  const asked: string[] = [];
   const local: string[] = [];
   const track = async (target: Page) => {
-    await target.route("https://ethereum-sepolia-rpc.publicnode.com/**", async (route) => {
+    await target.route(/^https:\/\/[^/]*sepolia/, async (route) => {
       sepolia.push(route.request().postData() ?? "");
+      asked.push(new URL(route.request().url()).host);
       await route.fulfill({ status: 503, body: "" });
     });
     target.on("request", (r) => r.url().startsWith("http://127.0.0.1:8555") && local.push(r.postData() ?? ""));
@@ -543,6 +583,7 @@ test("the corner menu switches between networks and never mixes them", async ({ 
   await expect(page.getByText("Test network. Nothing here has real value.")).toBeVisible();
   await expect(page.getByText("Your buckets could not be loaded.")).toBeVisible();
   expect(sepolia.join().toLowerCase()).toContain("556b7091e8f74544bdebed02bf3f153854934ba8");
+  expect(new Set(asked).size).toBeGreaterThan(3); // when a server refuses, the others are asked
   expect(local.join().toLowerCase()).not.toContain("eth_call");
   await shot(page, "13-testnet");
 
