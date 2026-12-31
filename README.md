@@ -2,7 +2,7 @@
 
 Fund a bucket of equal gifts in ETH, USDC or USDT. Recipients claim one gift per wallet with a shared password.
 
-The contract and web app work on a local network. Nothing has been deployed or independently reviewed. See [PLAN.md](PLAN.md).
+The contract and web app work on a local network. The contract is on the Sepolia test network at [`0x862e65B7F87571D41b53773FA72cd315fcb37b9e`](https://sepolia.etherscan.io/address/0x862e65B7F87571D41b53773FA72cd315fcb37b9e). It is not on mainnet and has not been independently reviewed. See [PLAN.md](PLAN.md).
 
 ## Run it locally
 
@@ -32,8 +32,10 @@ This signs with MetaMask in your browser, so no private key leaves the wallet. T
 
 ```bash
 cd contracts
-forge script script/Deploy.s.sol --rpc-url https://ethereum-sepolia-rpc.publicnode.com --browser --broadcast
+forge script script/Deploy.s.sol --rpc-url https://ethereum-sepolia-rpc.publicnode.com --browser --broadcast --gas-estimate-multiplier 800
 ```
+
+Sepolia charges far more gas for new contracts and storage than Foundry estimates, so without the multiplier the deployment runs out of gas. Unused gas is not charged.
 
 The script refuses every other network. Set the printed address as `NEXT_PUBLIC_CONTRACT_ADDRESS`.
 
