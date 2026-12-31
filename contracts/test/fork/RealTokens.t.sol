@@ -37,7 +37,7 @@ contract RealTokensForkTest is Test {
         deal(token, creator, 100e6);
         vm.startPrank(creator);
         IERC20(token).forceApprove(address(gifts), 100e6);
-        uint256 id = gifts.createBucket(token, 20e6, 5, key, 0);
+        uint256 id = gifts.createBucket(token, 20e6, 5, key, 0, 0);
         vm.stopPrank();
         assertEq(IERC20(token).balanceOf(creator), 0);
 

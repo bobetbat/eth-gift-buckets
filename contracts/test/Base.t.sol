@@ -48,7 +48,7 @@ abstract contract Base is Test {
 
     function createEth(uint96 amount, uint32 count) internal returns (uint256) {
         vm.prank(creator);
-        return gifts.createBucket{value: uint256(amount) * count}(ETH, amount, count, claimKey, SALT);
+        return gifts.createBucket{value: uint256(amount) * count}(ETH, amount, count, claimKey, SALT, 0);
     }
 
     function createToken(uint96 amount, uint32 count) internal returns (uint256 id) {
@@ -56,7 +56,7 @@ abstract contract Base is Test {
         token.mint(creator, total);
         vm.startPrank(creator);
         token.approve(address(gifts), total);
-        id = gifts.createBucket(address(token), amount, count, claimKey, SALT);
+        id = gifts.createBucket(address(token), amount, count, claimKey, SALT, 0);
         vm.stopPrank();
     }
 

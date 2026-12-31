@@ -6,6 +6,7 @@ import { useConfig, useReadContract } from "wagmi";
 import { getConnection, readContract, switchChain, waitForTransactionReceipt, writeContract } from "wagmi/actions";
 import { ETH, chain, explorerTx, isConfigured, tokenOf } from "@/lib/config";
 import { AppError, messageFor, readableError } from "@/lib/errors";
+import { claimFromReserve } from "@/lib/fees";
 import { formatAmount, formatUsd, shortAddress } from "@/lib/format";
 import { contract, parseBucketId, useBucket, useMounted, usePrices, useWallet } from "@/lib/hooks";
 import { claimTypedData, deriveClaimAccount, looksComplete } from "@/lib/password";
@@ -31,7 +32,7 @@ export function ClaimGift({ id: idText }: { id: string }) {
   const [visible, setVisible] = useState(false);
   const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
-  const [signed, setSigned] = useState<Signed>(); // set when free claims are down and the person may pay the fee
+  const [signed, setSigned] = useState<Signed>(); // set when the fee reserve is empty and the person may pay the fee
   const [done, setDone] = useState<{ hash?: Hash; recipient: Address }>();
 
   if (id === undefined || !isConfigured)
@@ -119,23 +120,12 @@ export function ClaimGift({ id: idText }: { id: string }) {
       const signature = await account.signTypedData(claimTypedData(bucketId, recipient));
 
       setProgress("Sending your gift");
-      const response = await fetch("/api/claim", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ bucketId: bucketId.toString(), recipient, signature }),
-      });
-      const result: { hash?: Hash; error?: string } = await response.json().catch(() => ({}));
-      if (result.hash) return await finish(result.hash, recipient);
-      if (response.status === 429) throw new AppError("Too many tries. Wait a minute, then try again.");
-      if (response.status === 409) throw new AppError("Your gift is already on its way. Give it a minute.");
-      const known = messageFor(result.error);
-      if (known) {
-        await refetch();
-        throw new AppError(known);
-      }
+      const hash = await claimFromReserve(config, account, [bucketId, recipient, signature]);
+      if (hash) return setDone({ hash, recipient });
       setSigned({ recipient, signature });
     } catch (e) {
       setError(readableError(e));
+      void refetch();
     } finally {
       setProgress("");
     }
@@ -213,7 +203,8 @@ export function ClaimGift({ id: idText }: { id: string }) {
             {signed && !progress && (
               <div className="mt-3 grid gap-3">
                 <Notice>
-                  Free claiming is not available right now. Try again later, or pay the network fee from your own wallet.
+                  The money set aside for network fees has run out. Ask the person who sent this to add more, or pay the
+                  fee from your own wallet.
                 </Notice>
                 <Button variant="secondary" onClick={() => payOwnFee(signed)}>
                   Pay the fee and claim
