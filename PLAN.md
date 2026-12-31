@@ -1,6 +1,6 @@
 # ETH Gift Buckets: plan
 
-Status, 2026-12-31: the contract and web app are written and tested on a local network. An earlier contract version is on Sepolia. No independent review has been done.
+Status, 2026-12-31: the contract and web app are written and tested on a local network. The contract is on Sepolia. No independent review has been done.
 
 ## Goal
 

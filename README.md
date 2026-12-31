@@ -2,7 +2,7 @@
 
 Fund a bucket of equal gifts in ETH, USDC or USDT. Recipients claim one gift per wallet with a shared password.
 
-The contract and web app work on a local network. An earlier version is on the Sepolia test network, and this version still has to be deployed there. Nothing is on mainnet, and nothing has been independently reviewed. See [PLAN.md](PLAN.md).
+The contract and web app work on a local network. The contract is on the Sepolia test network at [`0x556b7091E8F74544BDeBEd02BF3f153854934BA8`](https://sepolia.etherscan.io/address/0x556b7091E8F74544BDeBEd02BF3f153854934BA8). Nothing is on mainnet, and nothing has been independently reviewed. See [PLAN.md](PLAN.md).
 
 ## Run it locally
 
