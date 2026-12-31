@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Figtree } from "next/font/google";
+import { TestnetNotice } from "@/components/header";
 import { Providers } from "@/components/providers";
 import "./globals.css";
 
@@ -27,7 +28,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${figtree.variable} antialiased`}>
       <body className="min-h-dvh">
-        <Providers>{children}</Providers>
+        <Providers>
+          <TestnetNotice />
+          {children}
+        </Providers>
       </body>
     </html>
   );

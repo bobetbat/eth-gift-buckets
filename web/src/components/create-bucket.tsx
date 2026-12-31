@@ -3,17 +3,17 @@
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
-import { type Hash, erc20Abi, parseEventLogs, parseUnits } from "viem";
+import { BaseError, type Hash, InsufficientFundsError, UserRejectedRequestError, erc20Abi } from "viem";
 import { useBalance, useConfig, useReadContract } from "wagmi";
-import { getConnection, readContract, switchChain, waitForTransactionReceipt, writeContract } from "wagmi/actions";
-import { giftBucketsAbi } from "@/lib/abi";
-import { ETH, chain, contractAddress, tokens } from "@/lib/config";
-import { AppError, readableError } from "@/lib/errors";
+import { getConnection, readContract, switchChain, writeContract } from "wagmi/actions";
+import { ETH, chain, contractAddress, pathTo, tokens } from "@/lib/config";
+import { readableError } from "@/lib/errors";
 import { claimFeeReserve } from "@/lib/fees";
-import { formatAmount, formatBalance, formatUsd } from "@/lib/format";
+import { formatAmount, formatBalance, formatUsd, parseAmount } from "@/lib/format";
 import { contract, usePrices, useWallet } from "@/lib/hooks";
 import { deriveClaimAccount, generatePassword, randomSalt } from "@/lib/password";
-import { rememberPassword } from "@/lib/session";
+import { type Payment, forgetPayment, recallPayment, rememberPassword, rememberPayment } from "@/lib/session";
+import { Unconfirmed, bucketFrom, confirmed } from "@/lib/tx";
 import { Button, CopyButton, GiftSlots, Notice } from "./ui";
 
 const MAX_GIFTS = 1_000;
@@ -34,6 +34,7 @@ export function CreateBucket() {
   const [saved, setSaved] = useState(false);
   const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
+  const [payment, setPayment] = useState<Payment | undefined>(() => recallPayment(address));
 
   const token = tokens.find((t) => t.symbol === symbol) ?? ETH;
   const isEth = token === ETH;
@@ -49,37 +50,72 @@ export function CreateBucket() {
   const balance = isEth ? ethBalance.data?.value : tokenBalance.data;
 
   const count = /^\d{1,4}$/.test(countText) ? Number(countText) : 0;
-  const amountPattern = new RegExp(`^(\\d+(\\.\\d{0,${token.decimals}})?|\\.\\d{1,${token.decimals}})$`);
-  const typedAmount = amountText.trim().replace(",", ".");
-  const amount = amountPattern.test(typedAmount) ? parseUnits(typedAmount, token.decimals) : ZERO;
+  const amount = parseAmount(amountText, token.decimals) ?? ZERO;
   const total = amount * BigInt(count);
   const price = prices?.[token.symbol];
   const feePerGift = useQuery({
     queryKey: ["claim-fee-reserve"],
     queryFn: () => claimFeeReserve(config),
+    // What the person agreed to must not change while their wallet is asking them to confirm it.
+    enabled: !progress,
     refetchInterval: 30_000,
   }).data;
   const claimFees = feePerGift === undefined ? undefined : feePerGift * BigInt(count);
 
   const countError = countText && (count < 1 || count > MAX_GIFTS) ? `Enter a number from 1 to ${MAX_GIFTS}.` : "";
   const amountError =
-    typedAmount && (amount === ZERO || amount > MAX_AMOUNT)
-      ? `Enter an amount above zero with up to ${token.decimals} decimals.`
+    amountText.trim() && (amount === ZERO || amount > MAX_AMOUNT)
+      ? `Enter an amount above zero with up to ${token.decimals} decimals, like 1.5 or 1000.`
       : "";
   const tooMuch = balance !== undefined && total > balance;
   const ethNeeded = (isEth ? total : ZERO) + (claimFees ?? ZERO);
   const noFeeEth = !tooMuch && total > ZERO && ethBalance.data !== undefined && ethNeeded > ethBalance.data.value;
   const valid = count >= 1 && count <= MAX_GIFTS && amount > ZERO && amount <= MAX_AMOUNT && !tooMuch && !noFeeEth;
 
-  async function confirmed(hash: Hash) {
-    const receipt = await waitForTransactionReceipt(config, { hash, chainId: chain.id });
-    if (receipt.status !== "success") throw new AppError("The network rejected that transaction. Please try again.");
-    return receipt;
+  function keepPayment(next: Payment) {
+    rememberPayment(next);
+    setPayment(next);
+  }
+
+  function dropPayment(old: Payment) {
+    forgetPayment(old);
+    setPayment(undefined);
+  }
+
+  /** Another tab may have paid since this page opened. Shows that payment instead of making a second one. */
+  function alreadyPaying() {
+    const unfinished = recallPayment(address);
+    if (!unfinished) return false;
+    setPayment(unfinished);
+    setPassword("");
+    setSaved(false);
+    setProgress("");
+    return true;
+  }
+
+  /** Opens the bucket once the payment is confirmed. While that is unknown, the page never offers to pay again. */
+  async function finish(paid: Payment) {
+    setError("");
+    setProgress("Filling your bucket");
+    try {
+      const bucketId = await bucketFrom(config, paid);
+      if (paid.password) rememberPassword(bucketId, paid.password);
+      forgetPayment(paid);
+      router.push(pathTo(`/buckets/${bucketId}`));
+    } catch (e) {
+      if (!(e instanceof Unconfirmed)) {
+        dropPayment(paid);
+        setPassword(paid.password ?? "");
+        setError(readableError(e));
+      }
+      setProgress("");
+    }
   }
 
   async function submit() {
     if (!address || claimFees === undefined) return;
     setError("");
+    if (alreadyPaying()) return;
     try {
       if (getConnection(config).chainId !== chain.id) {
         setProgress(`Switch to ${chain.name} in your wallet`);
@@ -102,6 +138,7 @@ export function CreateBucket() {
             // USDT only accepts a new approval after the old one is cleared.
             setProgress(`Clear the old ${token.symbol} approval in your wallet`);
             await confirmed(
+              config,
               await writeContract(config, { ...erc20, functionName: "approve", args: [contractAddress, ZERO] }),
             );
           }
@@ -112,23 +149,32 @@ export function CreateBucket() {
             args: [contractAddress, total],
           });
           setProgress("Waiting for the approval to go through");
-          await confirmed(approval);
+          await confirmed(config, approval);
         }
       }
 
-      setProgress(`${isEth ? "" : "Step 2 of 2: "}Confirm ${isEth ? formatAmount(ethNeeded, ETH) : `${formatAmount(total, token)} plus claim fees`} in your wallet`);
-      const hash = await writeContract(config, {
-        ...contract,
-        functionName: "createBucket",
-        args: [token.address, amount, count, claimKey, salt, claimFees],
-        value: ethNeeded,
-      });
-      setProgress("Filling your bucket");
-      const receipt = await confirmed(hash);
-      const [created] = parseEventLogs({ abi: giftBucketsAbi, eventName: "BucketCreated", logs: receipt.logs });
-      const bucketId = created.args.bucketId;
-      rememberPassword(bucketId, password);
-      router.push(`/buckets/${bucketId}`);
+      if (alreadyPaying()) return;
+      setProgress(`${isEth ? "" : "Step 2 of 2: "}Confirm ${formatAmount(total, token)} plus ${formatBalance(claimFees, ETH)} for claim fees in your wallet`);
+      const paid: Payment = { creator: address, claimKey, password };
+      rememberPayment(paid); // before asking, in case this tab closes while the wallet is open
+      let hash: Hash;
+      try {
+        hash = await writeContract(config, {
+          ...contract,
+          functionName: "createBucket",
+          args: [token.address, amount, count, claimKey, salt, claimFees],
+          value: ethNeeded,
+        });
+      } catch (e) {
+        const refused =
+          e instanceof BaseError &&
+          e.walk((cause) => cause instanceof UserRejectedRequestError || cause instanceof InsufficientFundsError);
+        if (refused) dropPayment(paid);
+        else keepPayment(paid); // any other error leaves it unclear whether the wallet sent it
+        throw e;
+      }
+      keepPayment({ ...paid, hash });
+      await finish({ ...paid, hash });
     } catch (e) {
       setError(readableError(e));
       setProgress("");
@@ -168,6 +214,61 @@ export function CreateBucket() {
       <p className="mt-4 text-sm text-muted">Your wallet also shows its own network fee before you confirm.</p>
     </aside>
   );
+
+  if (payment && !progress) {
+    return (
+      <section className="max-w-xl">
+        <h1 className="text-2xl font-bold">We are still checking your payment</h1>
+        <p className="mt-2 text-muted">
+          {payment.hash
+            ? "Your wallet sent it, but we could not confirm it yet."
+            : "We could not tell whether your wallet sent it."}{" "}
+          {payment.password
+            ? "Keep the password below, because it opens the bucket once the payment goes through."
+            : "Keep the password you saved, because it opens the bucket once the payment goes through."}
+        </p>
+        {payment.password && (
+          <p className="mt-5 rounded-2xl border border-line bg-surface p-5 text-xl font-semibold break-words select-all">
+            {payment.password}
+          </p>
+        )}
+        <div className="mt-4 grid gap-3 sm:flex">
+          <Button onClick={() => finish(payment)}>Check again</Button>
+          {payment.password && <CopyButton value={payment.password} label="Copy password" />}
+        </div>
+        <div className="mt-8 border-t border-line pt-6">
+          <p className="text-muted">
+            Only start again if your wallet shows that this payment failed or was cancelled. Otherwise you could pay
+            twice.
+          </p>
+          <Button
+            variant="secondary"
+            className="mt-3"
+            onClick={() => {
+              dropPayment(payment);
+              setPassword("");
+              setSaved(false);
+              setError("");
+            }}
+          >
+            It failed, start again
+          </Button>
+        </div>
+      </section>
+    );
+  }
+
+  if (payment && !password) {
+    // Checking again after a reload: there is nothing to fill in, so only show the progress.
+    return (
+      <section className="max-w-xl" aria-live="polite">
+        <h1 className="text-2xl font-bold">We are still checking your payment</h1>
+        <div className="mt-4">
+          <Notice>{progress}</Notice>
+        </div>
+      </section>
+    );
+  }
 
   if (password) {
     return (
@@ -238,6 +339,11 @@ export function CreateBucket() {
         }}
       >
         <h1 className="text-2xl font-bold">New bucket</h1>
+        {error && (
+          <div className="mt-4">
+            <Notice tone="error">{error}</Notice>
+          </div>
+        )}
         <div className="mt-6 grid gap-5">
           <div>
             <label htmlFor={`${id}token`} className="font-semibold">

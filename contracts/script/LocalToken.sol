@@ -9,6 +9,15 @@ contract LocalToken is ERC20 {
         _mint(msg.sender, 1_000_000e6);
     }
 
+    /// Like the real USDT: an old approval must be cleared before a new one is accepted.
+    function approve(address spender, uint256 value) public override returns (bool) {
+        require(
+            value == 0 || allowance(msg.sender, spender) == 0 || keccak256(bytes(symbol())) != keccak256("USDT"),
+            "clear the old approval first"
+        );
+        return super.approve(spender, value);
+    }
+
     function decimals() public pure override returns (uint8) {
         return 6;
     }

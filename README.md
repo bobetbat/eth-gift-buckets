@@ -2,7 +2,14 @@
 
 Fund a bucket of equal gifts in ETH, USDC or USDT. Recipients claim one gift per wallet with a shared password.
 
-The contract and web app work on a local network. The contract is on the Sepolia test network at [`0x556b7091E8F74544BDeBEd02BF3f153854934BA8`](https://sepolia.etherscan.io/address/0x556b7091E8F74544BDeBEd02BF3f153854934BA8). Nothing is on mainnet, and nothing has been independently reviewed. See [PLAN.md](PLAN.md).
+Live at [gift.bobetbat.dev](https://gift.bobetbat.dev). The same contract runs on two networks, and the menu in the corner switches between them:
+
+| Network | Pages | Contract | Tokens |
+|---|---|---|---|
+| Ethereum mainnet | `/` | [`0x1683d24D6b8062A7696226b6B735750B44020d90`](https://etherscan.io/address/0x1683d24D6b8062A7696226b6B735750B44020d90) | ETH, USDC, USDT |
+| Sepolia testnet | `/testnet` | [`0x556b7091E8F74544BDeBEd02BF3f153854934BA8`](https://sepolia.etherscan.io/address/0x556b7091E8F74544BDeBEd02BF3f153854934BA8) | ETH, test USDC |
+
+AI reviewers who did not write the code have checked the contract and app. There has been no professional audit, so keep amounts small. See [PLAN.md](PLAN.md).
 
 ## Run it locally
 
@@ -26,9 +33,9 @@ cd web && yarn test && yarn e2e # e2e needs Google Chrome
 
 After changing the contract, run `forge build` in `contracts` and `yarn abi` in `web`.
 
-## Deploying the contract to Sepolia
+## Deploying the contract
 
-This signs with MetaMask in your browser, so no private key leaves the wallet. The wallet needs a little Sepolia ETH.
+The contract cannot be changed after deployment. A new version means a new contract, and old buckets stay on the old one. You sign with MetaMask in your browser, so no private key leaves the wallet.
 
 ```bash
 cd contracts
@@ -37,8 +44,8 @@ forge script script/Deploy.s.sol --rpc-url https://ethereum-sepolia-rpc.publicno
 
 Sepolia charges far more gas for new contracts and storage than Foundry estimates, so without the multiplier the deployment runs out of gas. Unused gas is not charged.
 
-The script refuses every other network. Set the printed address as `NEXT_PUBLIC_CONTRACT_ADDRESS`.
+For mainnet, use a mainnet RPC address, leave out the multiplier and set `MAINNET_DEPLOY=yes`. The script refuses every other network. Then put the printed address in `web/src/lib/config.ts`.
 
 ## Deploying the web app
 
-Copy `web/.env.example` for the settings. There is no server key or fee wallet: each bucket carries the ETH that pays for its own claims.
+Vercel deploys `main`. The networks, contracts and tokens are set in `web/src/lib/config.ts`, so `NEXT_PUBLIC_SITE_URL` is the only setting it needs. There is no server key or fee wallet: each bucket carries the ETH that pays for its own claims.

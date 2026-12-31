@@ -5,7 +5,7 @@ export default defineConfig({
   testDir: "e2e",
   timeout: 60_000,
   expect: { timeout: 20_000 },
-  workers: 4,
+  workers: 2, // more copies of Chrome starting at once can hang
   fullyParallel: true,
   reporter: "list",
   use: { baseURL: `http://localhost:${port}`, channel: "chrome", trace: "retain-on-failure" },

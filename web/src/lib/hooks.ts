@@ -5,7 +5,7 @@ import { useSyncExternalStore } from "react";
 import { type Address } from "viem";
 import { useConnect, useConnection, useConnectors, useReadContract, useReadContracts } from "wagmi";
 import { giftBucketsAbi } from "./abi";
-import { chain, contractAddress, isConfigured } from "./config";
+import { chain, contractAddress } from "./config";
 import { AppError } from "./errors";
 
 export const contract = { address: contractAddress, abi: giftBucketsAbi, chainId: chain.id } as const;
@@ -45,7 +45,7 @@ export function useBucket(id: bigint | undefined) {
     ...contract,
     functionName: "getBucket",
     args: [id ?? BigInt(0)],
-    query: { enabled: isConfigured && id !== undefined, refetchInterval: 8_000, retry: 1 },
+    query: { enabled: id !== undefined, refetchInterval: 8_000, retry: 1 },
   });
 }
 
@@ -54,7 +54,7 @@ export function useMyBuckets(creator: Address | undefined) {
     ...contract,
     functionName: "bucketIdsOf",
     args: creator && [creator],
-    query: { enabled: isConfigured && Boolean(creator) },
+    query: { enabled: Boolean(creator) },
   });
   const buckets = useReadContracts({
     contracts: (ids.data ?? []).map((id) => ({ ...contract, functionName: "getBucket", args: [id] }) as const),

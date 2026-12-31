@@ -1,18 +1,22 @@
 "use client";
 
 import { type FormEvent, type ReactNode, useId, useState } from "react";
-import type { Address, Hash, Hex } from "viem";
+import { type Address, type Hash, type Hex, parseEventLogs } from "viem";
 import { useConfig, useReadContract } from "wagmi";
-import { getConnection, readContract, switchChain, waitForTransactionReceipt, writeContract } from "wagmi/actions";
-import { ETH, chain, explorerTx, isConfigured, tokenOf } from "@/lib/config";
+import { getConnection, readContract, switchChain, writeContract } from "wagmi/actions";
+import { giftBucketsAbi } from "@/lib/abi";
+import { ETH, chain, explorerTx, tokenOf } from "@/lib/config";
 import { AppError, messageFor, readableError } from "@/lib/errors";
 import { claimFromReserve } from "@/lib/fees";
 import { formatAmount, formatUsd, shortAddress } from "@/lib/format";
 import { contract, parseBucketId, useBucket, useMounted, usePrices, useWallet } from "@/lib/hooks";
 import { claimTypedData, deriveClaimAccount, looksComplete } from "@/lib/password";
+import { confirmed } from "@/lib/tx";
 import { Button, Notice, Skeleton, Wordmark } from "./ui";
 
-type Signed = { recipient: Address; signature: Hex };
+const SENDING = "Sending your gift";
+
+type Signed = { recipient: Address; signature: Hex; reason: "empty" | "slow" };
 
 export function ClaimGift({ id: idText }: { id: string }) {
   const id = parseBucketId(idText);
@@ -25,17 +29,17 @@ export function ClaimGift({ id: idText }: { id: string }) {
     ...contract,
     functionName: "hasClaimed",
     args: id !== undefined && wallet.address ? [id, wallet.address] : undefined,
-    query: { enabled: isConfigured && id !== undefined && Boolean(wallet.address) },
+    query: { enabled: id !== undefined && Boolean(wallet.address) },
   });
 
   const [password, setPassword] = useState("");
   const [visible, setVisible] = useState(false);
   const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
-  const [signed, setSigned] = useState<Signed>(); // set when the fee reserve is empty and the person may pay the fee
+  const [signed, setSigned] = useState<Signed>(); // set when the person may pay the fee themselves
   const [done, setDone] = useState<{ hash?: Hash; recipient: Address }>();
 
-  if (id === undefined || !isConfigured)
+  if (id === undefined)
     return <Message title="This gift link does not work">Ask the person who sent it to check the link.</Message>;
   if (isError)
     return (
@@ -49,7 +53,7 @@ export function ClaimGift({ id: idText }: { id: string }) {
   if (!bucket || !wallet.ready) return <Skeleton className="h-96" />;
 
   const bucketId = id;
-  const token = tokenOf(bucket.token) ?? ETH;
+  const token = tokenOf(bucket.token);
   const amount = formatAmount(bucket.amountPerGift, token);
   const usd = formatUsd(bucket.amountPerGift, token, prices?.[token.symbol]);
 
@@ -91,13 +95,11 @@ export function ClaimGift({ id: idText }: { id: string }) {
     return <Message title="All the gifts are gone">Every gift in this bucket has been claimed.</Message>;
 
   async function finish(hash: Hash, recipient: Address) {
-    setProgress("Sending your gift");
-    const receipt = await waitForTransactionReceipt(config, { hash, chainId: chain.id });
-    if (receipt.status !== "success") {
-      await refetch();
-      throw new AppError("The gift was not sent. Please try again.");
-    }
-    setDone({ hash, recipient });
+    setProgress(SENDING);
+    const { logs, transactionHash } = await confirmed(config, hash);
+    const paid = parseEventLogs({ abi: giftBucketsAbi, eventName: "GiftClaimed", logs, args: { bucketId, recipient } });
+    if (!paid.length) throw new AppError("The gift was not sent. Please try again.");
+    setDone({ hash: transactionHash, recipient });
   }
 
   async function claim(event: FormEvent) {
@@ -119,13 +121,14 @@ export function ClaimGift({ id: idText }: { id: string }) {
       if (account.address !== bucket!.claimKey) throw new AppError(messageFor("WrongPassword"));
       const signature = await account.signTypedData(claimTypedData(bucketId, recipient));
 
-      setProgress("Sending your gift");
-      const hash = await claimFromReserve(config, account, [bucketId, recipient, signature]);
-      if (hash) return setDone({ hash, recipient });
-      setSigned({ recipient, signature });
+      setProgress(SENDING);
+      const result = await claimFromReserve(config, account, [bucketId, recipient, signature]);
+      if (result.paid) return setDone({ hash: result.hash, recipient });
+      setSigned({ recipient, signature, reason: result.reason });
     } catch (e) {
       setError(readableError(e));
       void refetch();
+      void claimedBefore.refetch();
     } finally {
       setProgress("");
     }
@@ -134,6 +137,10 @@ export function ClaimGift({ id: idText }: { id: string }) {
   async function payOwnFee({ recipient, signature }: Signed) {
     setError("");
     try {
+      // The earlier claim may have arrived while this person was deciding. Then there is no fee to pay.
+      setProgress("Checking whether your gift arrived");
+      if (await readContract(config, { ...contract, functionName: "hasClaimed", args: [bucketId, recipient] }))
+        return setDone({ recipient });
       if (getConnection(config).chainId !== chain.id) {
         setProgress(`Switch to ${chain.name}`);
         await switchChain(config, { chainId: chain.id });
@@ -143,6 +150,8 @@ export function ClaimGift({ id: idText }: { id: string }) {
       await finish(await writeContract(config, { ...contract, functionName: "claim", args }), recipient);
     } catch (e) {
       setError(readableError(e));
+      void refetch();
+      void claimedBefore.refetch();
     } finally {
       setProgress("");
     }
@@ -195,6 +204,11 @@ export function ClaimGift({ id: idText }: { id: string }) {
             <Button type="submit" busy={Boolean(progress)} disabled={!password.trim()} className="mt-4 min-h-14 w-full">
               <span aria-live="polite">{progress || "Claim gift"}</span>
             </Button>
+            {progress === SENDING && (
+              <p className="mt-2 text-center text-sm text-muted">
+                This usually takes under a minute. Keep this page open.
+              </p>
+            )}
             {error && (
               <div className="mt-3">
                 <Notice tone="error">{error}</Notice>
@@ -203,8 +217,9 @@ export function ClaimGift({ id: idText }: { id: string }) {
             {signed && !progress && (
               <div className="mt-3 grid gap-3">
                 <Notice>
-                  The money set aside for network fees has run out. Ask the person who sent this to add more, or pay the
-                  fee from your own wallet.
+                  {signed.reason === "empty"
+                    ? "The money set aside for network fees has run out. Ask the person who sent this to add more, or pay the fee from your own wallet."
+                    : "This is taking longer than usual. Your gift may still arrive, so reload this page in a few minutes to check. You can also pay the fee from your own wallet."}
                 </Notice>
                 <Button variant="secondary" onClick={() => payOwnFee(signed)}>
                   Pay the fee and claim
