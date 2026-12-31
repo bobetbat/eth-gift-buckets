@@ -50,7 +50,7 @@ const main: Network = localRpc
  * Testnet pages are the same pages under /testnet, so a gift link always names its network. The network is fixed when
  * the page loads, and changing it always loads a new page. The server cannot see it: render it only once mounted.
  */
-export const onTestnet = typeof window !== "undefined" && /^\/testnet(\/|$)/.test(window.location.pathname);
+export const onTestnet = typeof window !== "undefined" && /^\/testnet(\/|$)/i.test(window.location.pathname);
 export const { chain, rpcUrl, contractAddress, tokens } = onTestnet ? testnet : main;
 
 /** The address of a page on the current network. */

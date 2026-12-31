@@ -81,11 +81,11 @@ const causedBy = (error: unknown, ...types: (abstract new (...args: never[]) => 
 const mayHaveArrived = (error: unknown) =>
   causedBy(error, HttpRequestError, TimeoutError) || (error instanceof Error && /already known/i.test(error.message));
 
-export type ClaimResult = { paid: true; hash?: Hash } | { paid: false };
+export type ClaimResult = { paid: true; hash?: Hash } | { paid: false; reason: "empty" | "slow" };
 
 /**
- * Submits a claim from the bucket's own claim key, which the creator funded. `paid: false` means the reserve is too
- * low. Success is read from the contract, so it holds however the claim got there.
+ * Submits a claim from the bucket's own claim key, which the creator funded. It is not paid when the reserve is too
+ * low ("empty") or when it is still waiting after five minutes ("slow"), and then it may yet arrive. Success is read from the contract, so it holds however the claim got there.
  *
  * Everyone claiming shares this key and its transaction order. A new claim joins the end of the line. If the line
  * stops moving, the first place is sent again with a higher fee, so one low-priced claim cannot block the rest.
@@ -107,6 +107,8 @@ export async function claimFromReserve(
   let raises = 0;
   let failures = 0;
 
+  const hasClaimed = () =>
+    client.readContract({ ...contract, functionName: "hasClaimed", args: [bucketId, recipient] });
   const landed = async (): Promise<ClaimResult> => {
     for (const { hash } of sent.toReversed()) {
       const receipt = await client.getTransactionReceipt({ hash }).catch(() => undefined);
@@ -118,7 +120,7 @@ export async function claimFromReserve(
   for (; Date.now() < deadline; await wait(POLL + Math.random() * 500)) {
     try {
       const [claimed, latest, pending] = await Promise.all([
-        client.readContract({ ...contract, functionName: "hasClaimed", args: [bucketId, recipient] }),
+        hasClaimed(),
         client.getTransactionCount({ address }),
         client.getTransactionCount({ address, blockTag: "pending" }),
       ]);
@@ -144,7 +146,8 @@ export async function claimFromReserve(
       const affordable = balance / gas;
       if (affordable < fees.price) {
         if (waiting) continue;
-        return { paid: false };
+        // Servers can lag, so ask once more before telling someone who may have been paid to pay a fee.
+        return (await hasClaimed()) ? await landed() : { paid: false, reason: "empty" };
       }
       if (stuck) raises++;
       // The network only charges its going rate, so offer up to five times that, within this claim's share.
@@ -168,7 +171,8 @@ export async function claimFromReserve(
         movedAt = Date.now();
       } catch (error) {
         sent = sent.slice(0, -1); // refused outright, so it is not waiting anywhere
-        if (causedBy(error, InsufficientFundsError) && !waiting && pending <= line) return { paid: false };
+        if (causedBy(error, InsufficientFundsError) && !waiting && pending <= line)
+          return { paid: false, reason: "empty" };
         // Otherwise someone else took this place, or a higher fee is needed. Look again.
       }
     } catch (error) {
@@ -178,9 +182,7 @@ export async function claimFromReserve(
       if (!sent.length && ++failures >= 5) throw error;
     }
   }
-  throw new AppError(
-    "This is taking longer than usual. Your gift may still arrive, so reload this page in a few minutes to check.",
-  );
+  return { paid: false, reason: "slow" };
 }
 
 /** Sends what is left of the fee reserve back to the creator. */

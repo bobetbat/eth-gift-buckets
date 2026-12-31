@@ -21,13 +21,20 @@ export function recallPassword(id: bigint): string | null {
 }
 
 /** A bucket payment that went to the wallet. Kept until its outcome is known, so it is never paid twice. */
-export type Payment = { creator: Address; claimKey: Address; password: string; hash?: Hash };
+export type Payment = { creator: Address; claimKey: Address; password?: string; hash?: Hash };
 const paymentKey = `gift-payment:${contractAddress}`;
 
+/** Every tab has to know about the payment. The password still stays in this one. */
 export function rememberPayment(payment: Payment | undefined) {
   try {
-    if (payment) sessionStorage.setItem(paymentKey, JSON.stringify(payment));
-    else sessionStorage.removeItem(paymentKey);
+    if (payment) {
+      const { password = "", ...rest } = payment;
+      sessionStorage.setItem(paymentKey, password);
+      localStorage.setItem(paymentKey, JSON.stringify(rest));
+    } else {
+      sessionStorage.removeItem(paymentKey);
+      localStorage.removeItem(paymentKey);
+    }
   } catch {
     // Storage can be blocked. The page still keeps the payment while it stays open.
   }
@@ -35,8 +42,9 @@ export function rememberPayment(payment: Payment | undefined) {
 
 export function recallPayment(creator: Address | undefined): Payment | undefined {
   try {
-    const payment = JSON.parse(sessionStorage.getItem(paymentKey) ?? "null") as Payment | null;
-    return payment && payment.creator === creator ? payment : undefined;
+    const payment = JSON.parse(localStorage.getItem(paymentKey) ?? "null") as Payment | null;
+    if (!payment || payment.creator !== creator) return undefined;
+    return { ...payment, password: sessionStorage.getItem(paymentKey) || undefined };
   } catch {
     return undefined;
   }

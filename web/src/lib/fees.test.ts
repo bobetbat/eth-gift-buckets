@@ -251,10 +251,43 @@ test("five people claiming at the same moment are all paid, within the reserve",
   expect(node.balance).toBeGreaterThan(0n);
 });
 
+test("when a sudden fee jump leaves five people waiting, nobody gets an error or a second gift", async () => {
+  const all = Array.from({ length: 5 }, () => claim());
+  await vi.advanceTimersByTimeAsync(5_000);
+  node.baseFee *= 7n; // far beyond what the network allows between two blocks
+  const { value, after } = await success(Promise.all(all));
+  const paid = value.filter((r) => r.paid).length;
+  expect(paid).toBeGreaterThan(0);
+  expect(value.filter((r) => !r.paid)).toEqual(Array(5 - paid).fill({ paid: false, reason: "slow" }));
+  expect(new Set(node.claimed).size).toBe(node.claimed.length);
+  expect(after).toBeLessThan(330);
+});
+
+test("a server that is slow to show a claim does not make a paid person pay", async () => {
+  node.gifts = 1;
+  const recipient = person();
+  const run = node.run.bind(node);
+  let behind = 1; // the first answer is out of date
+  node.run = (data) => {
+    const result = run(data);
+    if (result === encodeFunctionResult({ abi, functionName: "hasClaimed", result: true }) && behind-- > 0)
+      return encodeFunctionResult({ abi, functionName: "hasClaimed", result: false });
+    return result;
+  };
+  node.claimed = [recipient];
+  node.gifts = 2;
+  node.balance = 0n;
+  node.handle = new Proxy(node.handle, {
+    apply: (target, _, [method, params]) =>
+      method === "eth_estimateGas" ? numberToHex(GAS) : target.call(node, method, params),
+  });
+  expect((await success(claim(recipient))).value).toMatchObject({ paid: true });
+});
+
 test("an empty reserve is reported at once, so the person can pay the fee", async () => {
   node.balance = 0n;
   const { value, after } = await success(claim());
-  expect(value).toEqual({ paid: false });
+  expect(value).toEqual({ paid: false, reason: "empty" });
   expect(after).toBeLessThan(2);
   expect(sends).toBe(0);
 });

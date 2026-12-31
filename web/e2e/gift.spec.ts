@@ -248,6 +248,20 @@ test("a payment that cannot be confirmed is never offered twice", async ({ page 
 
   await page.reload(); // still remembered
   await expect(checking).toBeVisible();
+
+  const other = await page.context().newPage(); // a new tab knows about it too, but not the password
+  await installWallet(other, creator);
+  await other.route("http://127.0.0.1:8555/", (route) =>
+    /eth_call/.test(route.request().postData() ?? "") ? route.fulfill({ status: 429, body: "" }) : route.continue(),
+  );
+  await other.goto("/new");
+  await expect(other.getByRole("button", { name: "Connect wallet" }).or(other.getByText("Keep the password you saved"))).toBeVisible();
+  if (await other.getByRole("button", { name: "Connect wallet" }).isVisible())
+    await other.getByRole("button", { name: "Connect wallet" }).click();
+  await expect(other.getByText("Keep the password you saved")).toBeVisible();
+  await expect(other.getByLabel("Amount in each gift")).toHaveCount(0);
+  await other.close();
+
   offline = false;
   await page.getByRole("button", { name: "Check again" }).click();
   await page.waitForURL(/\/buckets\/\d+$/);
@@ -302,6 +316,8 @@ test("the corner menu switches between networks and never mixes them", async ({ 
   await gift.goto("/testnet/gift/1");
   await expect(gift.getByText("Test network. Nothing here has real value.")).toBeVisible();
   await expect(gift.getByLabel("Menu")).toHaveCount(0); // recipients see no creator controls
+  await gift.goto("/Testnet/gift/1"); // spelling must not turn it into mainnet
+  await expect(gift.getByText("Test network. Nothing here has real value.")).toBeVisible();
 });
 
 async function claimKeyOf(link: string) {

@@ -83,13 +83,13 @@ export function CreateBucket() {
     setProgress("Filling your bucket");
     try {
       const bucketId = await bucketFrom(config, paid);
-      rememberPassword(bucketId, paid.password);
+      if (paid.password) rememberPassword(bucketId, paid.password);
       rememberPayment(undefined);
       router.push(pathTo(`/buckets/${bucketId}`));
     } catch (e) {
       if (!(e instanceof Unconfirmed)) {
         keepPayment(undefined);
-        setPassword(paid.password);
+        setPassword(paid.password ?? "");
         setError(readableError(e));
       }
       setProgress("");
@@ -204,14 +204,18 @@ export function CreateBucket() {
           {payment.hash
             ? "Your wallet sent it, but we could not confirm it yet."
             : "We could not tell whether your wallet sent it."}{" "}
-          Keep the password below, because it opens the bucket once the payment goes through.
+          {payment.password
+            ? "Keep the password below, because it opens the bucket once the payment goes through."
+            : "Keep the password you saved, because it opens the bucket once the payment goes through."}
         </p>
-        <p className="mt-5 rounded-2xl border border-line bg-surface p-5 text-xl font-semibold break-words select-all">
-          {payment.password}
-        </p>
+        {payment.password && (
+          <p className="mt-5 rounded-2xl border border-line bg-surface p-5 text-xl font-semibold break-words select-all">
+            {payment.password}
+          </p>
+        )}
         <div className="mt-4 grid gap-3 sm:flex">
           <Button onClick={() => finish(payment)}>Check again</Button>
-          <CopyButton value={payment.password} label="Copy password" />
+          {payment.password && <CopyButton value={payment.password} label="Copy password" />}
         </div>
         <div className="mt-8 border-t border-line pt-6">
           <p className="text-muted">
@@ -235,7 +239,19 @@ export function CreateBucket() {
     );
   }
 
-  if (password || payment) {
+  if (payment && !password) {
+    // Checking again after a reload: there is nothing to fill in, so only show the progress.
+    return (
+      <section className="max-w-xl" aria-live="polite">
+        <h1 className="text-2xl font-bold">We are still checking your payment</h1>
+        <div className="mt-4">
+          <Notice>{progress}</Notice>
+        </div>
+      </section>
+    );
+  }
+
+  if (password) {
     return (
       <div className="grid gap-6 lg:grid-cols-[1fr_20rem] lg:gap-10">
         <section>
@@ -304,6 +320,11 @@ export function CreateBucket() {
         }}
       >
         <h1 className="text-2xl font-bold">New bucket</h1>
+        {error && (
+          <div className="mt-4">
+            <Notice tone="error">{error}</Notice>
+          </div>
+        )}
         <div className="mt-6 grid gap-5">
           <div>
             <label htmlFor={`${id}token`} className="font-semibold">

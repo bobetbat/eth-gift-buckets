@@ -16,7 +16,7 @@ import { Button, Notice, Skeleton, Wordmark } from "./ui";
 
 const SENDING = "Sending your gift";
 
-type Signed = { recipient: Address; signature: Hex };
+type Signed = { recipient: Address; signature: Hex; reason: "empty" | "slow" };
 
 export function ClaimGift({ id: idText }: { id: string }) {
   const id = parseBucketId(idText);
@@ -36,7 +36,7 @@ export function ClaimGift({ id: idText }: { id: string }) {
   const [visible, setVisible] = useState(false);
   const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
-  const [signed, setSigned] = useState<Signed>(); // set when the fee reserve is empty and the person may pay the fee
+  const [signed, setSigned] = useState<Signed>(); // set when the person may pay the fee themselves
   const [done, setDone] = useState<{ hash?: Hash; recipient: Address }>();
 
   if (id === undefined)
@@ -124,7 +124,7 @@ export function ClaimGift({ id: idText }: { id: string }) {
       setProgress(SENDING);
       const result = await claimFromReserve(config, account, [bucketId, recipient, signature]);
       if (result.paid) return setDone({ hash: result.hash, recipient });
-      setSigned({ recipient, signature });
+      setSigned({ recipient, signature, reason: result.reason });
     } catch (e) {
       setError(readableError(e));
       void refetch();
@@ -213,8 +213,9 @@ export function ClaimGift({ id: idText }: { id: string }) {
             {signed && !progress && (
               <div className="mt-3 grid gap-3">
                 <Notice>
-                  The money set aside for network fees has run out. Ask the person who sent this to add more, or pay the
-                  fee from your own wallet.
+                  {signed.reason === "empty"
+                    ? "The money set aside for network fees has run out. Ask the person who sent this to add more, or pay the fee from your own wallet."
+                    : "This is taking longer than usual. Your gift may still arrive, so reload this page in a few minutes to check. You can also pay the fee from your own wallet."}
                 </Notice>
                 <Button variant="secondary" onClick={() => payOwnFee(signed)}>
                   Pay the fee and claim
