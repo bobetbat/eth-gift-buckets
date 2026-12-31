@@ -304,6 +304,25 @@ export const giftBucketsAbi = [
   },
   {
     "type": "function",
+    "name": "recipientsOf",
+    "inputs": [
+      {
+        "name": "bucketId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address[]",
+        "internalType": "address[]"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "remainingAmount",
     "inputs": [
       {

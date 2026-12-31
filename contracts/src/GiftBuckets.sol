@@ -41,6 +41,7 @@ contract GiftBuckets is EIP712, ReentrancyGuard {
     mapping(uint256 bucketId => mapping(address wallet => bool)) public hasClaimed;
     mapping(uint256 bucketId => Bucket) private _buckets;
     mapping(address creator => uint256[]) private _bucketIds;
+    mapping(uint256 bucketId => address[]) private _recipients;
 
     event TokenSupported(address indexed token);
     event BucketCreated(
@@ -140,6 +141,7 @@ contract GiftBuckets is EIP712, ReentrancyGuard {
 
         hasClaimed[bucketId][recipient] = true;
         ++bucket.claimedCount;
+        _recipients[bucketId].push(recipient);
         uint256 amount = bucket.amountPerGift;
         emit GiftClaimed(bucketId, recipient, amount);
 
@@ -167,6 +169,11 @@ contract GiftBuckets is EIP712, ReentrancyGuard {
     /// @notice IDs of every bucket `creator` has made, oldest first.
     function bucketIdsOf(address creator) external view returns (uint256[] memory) {
         return _bucketIds[creator];
+    }
+
+    /// @notice Every wallet that claimed from a bucket, in order.
+    function recipientsOf(uint256 bucketId) external view returns (address[] memory) {
+        return _recipients[bucketId];
     }
 
     /// @notice Unclaimed amount still held for a bucket.

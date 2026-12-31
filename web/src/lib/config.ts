@@ -12,7 +12,6 @@ const chains: Record<string, Chain> = { "1": mainnet, "11155111": sepolia, "3133
 
 export const chain = chains[process.env.NEXT_PUBLIC_CHAIN_ID ?? "31337"] ?? local;
 export const rpcUrl = process.env.NEXT_PUBLIC_RPC_URL || undefined;
-export const deployBlock = BigInt(process.env.NEXT_PUBLIC_DEPLOY_BLOCK || "0");
 
 const configured = process.env.NEXT_PUBLIC_CONTRACT_ADDRESS ?? "";
 /** Zero until the app is configured; pages show a setup notice in that case. */

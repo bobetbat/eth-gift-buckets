@@ -54,6 +54,23 @@ contract GiftBucketsTest is Base {
         assertEq(gifts.bucketIdsOf(bob).length, 0);
     }
 
+    function test_RecipientsAreListedPerBucket() public {
+        uint256 first = createEth(1 ether, 3);
+        uint256 second = createEth(1 ether, 1);
+        assertEq(gifts.recipientsOf(first).length, 0);
+
+        claim(first, alice);
+        claim(second, bob);
+        claim(first, bob);
+        claimReverts(first, alice, sign(first, alice), GiftBuckets.AlreadyClaimed.selector);
+
+        address[] memory list = gifts.recipientsOf(first);
+        assertEq(list.length, 2);
+        assertEq(list[0], alice);
+        assertEq(list[1], bob);
+        assertEq(gifts.recipientsOf(second).length, 1);
+    }
+
     function test_RevertWhen_EthPaymentIsNotExact() public {
         vm.startPrank(creator);
         vm.expectRevert(abi.encodeWithSelector(GiftBuckets.WrongEthAmount.selector, 2 ether, 1 ether));

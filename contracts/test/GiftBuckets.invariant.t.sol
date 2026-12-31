@@ -108,6 +108,12 @@ contract GiftBucketsInvariantTest is Base {
         }
     }
 
+    function invariant_RecipientListMatchesClaimCount() public view {
+        for (uint256 id = 1; id <= gifts.bucketCount(); ++id) {
+            assertEq(gifts.recipientsOf(id).length, gifts.getBucket(id).claimedCount);
+        }
+    }
+
     function invariant_NoWalletIsPaidTwice() public view {
         assertEq(handler.repeatsPaid(), 0);
     }

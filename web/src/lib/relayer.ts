@@ -5,8 +5,11 @@ import { giftBucketsAbi } from "./abi";
 import { chain, contractAddress, isConfigured, rpcUrl } from "./config";
 import { contractErrorName } from "./errors";
 
-/** A normal claim needs far less. The cap stops a hostile recipient contract from burning the fee balance. */
-const MAX_GAS = BigInt(250_000);
+/**
+ * Stops a hostile recipient contract from burning the fee balance. ETH claims measured on Sepolia use up to
+ * 571,000 gas, because new storage costs far more there than on mainnet today.
+ */
+const MAX_GAS = BigInt(1_000_000);
 
 export type RelayResult = { hash: Hex } | { error: string; status: number };
 
