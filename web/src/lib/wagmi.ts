@@ -1,6 +1,7 @@
 import { createConfig } from "wagmi";
 import { injected, metaMask } from "wagmi/connectors";
 import { chain } from "./config";
+import { onPhone, sayPhone } from "./device";
 import { dropUnfinishedRequest, openMetaMask } from "./metamask";
 import { firstToAnswer } from "./rpc";
 
@@ -9,10 +10,8 @@ import { firstToAnswer } from "./rpc";
  * people approve in the app and carry on in their browser. Wallet apps with a browser of their own do not need it.
  */
 const inPhoneBrowser =
-  typeof window !== "undefined" &&
-  /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) &&
-  !/MetaMaskMobile/i.test(navigator.userAgent) &&
-  !("ethereum" in window);
+  onPhone && !/MetaMaskMobile/i.test(navigator.userAgent) && !("ethereum" in window);
+if (inPhoneBrowser) sayPhone();
 
 export const wagmiConfig = createConfig({
   chains: [chain],

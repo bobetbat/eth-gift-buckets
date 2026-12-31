@@ -1,5 +1,19 @@
 @import "tailwindcss";
 
+/*
+ * With "Desktop site" on, a phone lays the page out 980 wide, or wider in some browsers, and shrinks it to fit. At 2.5
+ * times the size it is the normal phone page again, so the wider layouts stay off. Tablets and iPads never match.
+ */
+@media (pointer: coarse) and (max-aspect-ratio: 9/10) and (970px <= width <= 990px),
+  (pointer: coarse) and (max-aspect-ratio: 9/10) and (width >= 900px) and (max-device-width: 600px) {
+  :root { font-size: 250%; }
+}
+@custom-variant sm {
+  @media (width >= 40rem) and (not ((pointer: coarse) and (max-aspect-ratio: 9/10) and ((970px <= width <= 990px) or ((width >= 900px) and (max-device-width: 600px))))) {
+    @slot;
+  }
+}
+
 :root {
   color-scheme: light dark;
   --page: oklch(0.975 0.004 165);

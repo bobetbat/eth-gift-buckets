@@ -198,7 +198,7 @@ test("without a wallet in the browser, a phone connects to the MetaMask app and 
 
     // There is no such app here, so the page stays in front, and the same button now leads to the app store. For people
     // who have the app after all, this link opens it with the same request.
-    const request = /^https:\/\/metamask\.app\.link\/connect\/mwp\?p=.+/;
+    const request = /^intent:\/\/connect\/mwp\?p=.+#Intent;scheme=metamask;package=io\.metamask;S\.browser_fallback_url=https%3A%2F%2Fplay\.google\.com%2F.+;end$/;
     const get = gift.getByRole("link", { name: "Get MetaMask" });
     await expect(get).toHaveAttribute("href", request);
     await expect(gift.getByText("MetaMask did not open")).toBeVisible();
@@ -226,7 +226,7 @@ test("without a wallet in the browser, a phone connects to the MetaMask app and 
     await connect.click();
     await expect(get).toHaveAttribute("href", request, { timeout: 8_000 }); // not held up by the request that ran out
     await gift.clock.fastForward(60_000);
-    await expect(get).toHaveAttribute("href", "https://metamask.app.link/");
+    await expect(get).toHaveAttribute("href", "https://play.google.com/store/apps/details?id=io.metamask");
   }
 
   // Creators get the same button.
@@ -602,6 +602,52 @@ test("the corner menu switches between networks and never mixes them", async ({ 
   await expect(gift.getByLabel("Menu")).toHaveCount(0); // recipients see no creator controls
   await gift.goto("/Testnet/gift/1"); // spelling must not turn it into mainnet
   await expect(gift.getByText("Test network. Nothing here has real value.")).toBeVisible();
+});
+
+test("a phone with Desktop site on still gets the phone page, one button and the store", async ({ browser }, info) => {
+  test.skip(info.project.name !== "phone", "only phones have this setting");
+  // The browser then says it is a computer, and lays the page out 980 wide before shrinking it to fit.
+  const chrome = "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36";
+  const context = (system: string) =>
+    browser.newContext({
+      userAgent: `Mozilla/5.0 (${system}) ${chrome}`,
+      viewport: { width: 980, height: 1855 },
+      screen: { width: 412, height: 915 },
+      isMobile: true,
+      hasTouch: true,
+    });
+
+  const creator = await (await context("X11; Linux x86_64")).newPage();
+  const { link } = await createBucket(creator, holder, { token: "ETH", count: "12", amount: "0.001" });
+  await noSidewaysScroll(creator);
+  await shot(creator, "32-desktop-site-manage");
+  await creator.getByRole("link", { name: "← My buckets" }).click();
+  await expect(creator.getByRole("link", { name: /12 × 0.001 ETH/ }).first()).toBeVisible();
+  await noSidewaysScroll(creator);
+  await shot(creator, "33-desktop-site-list");
+  await creator.goto("/new");
+  await expect(creator.getByLabel("Amount in each gift")).toBeVisible();
+  await noSidewaysScroll(creator);
+  await shot(creator, "34-desktop-site-new");
+
+  for (const [system, store] of [
+    ["X11; Linux x86_64", /^intent:.+play\.google\.com.+id%3Dio\.metamask;end$/],
+    ["Macintosh; Intel Mac OS X 10_15_7", /^https:\/\/apps\.apple\.com\/app\/id1438144202$/],
+  ] as const) {
+    const gift = await (await context(system)).newPage();
+    await gift.goto(link);
+    await expect(gift.getByText("0.001 ETH")).toBeVisible();
+    const card = await gift.locator("section").first().boundingBox();
+    expect(card!.width).toBeGreaterThan(850); // of 980
+    expect(await gift.evaluate(() => parseFloat(getComputedStyle(document.body).fontSize))).toBe(40);
+    await gift.getByRole("button", { name: "Connect wallet" }).click();
+    await expect(gift.getByRole("link", { name: "Get MetaMask" })).toHaveAttribute("href", store);
+    await expect(gift.locator("main :is(a, button):not([role=group] *)")).toHaveCount(1);
+    await noSidewaysScroll(gift);
+    await shot(gift, `35-desktop-site-gift-${system.slice(0, 3)}`);
+    await gift.setViewportSize({ width: 980, height: 440 }); // turned sideways, where the page is a normal size
+    expect(await gift.evaluate(() => parseFloat(getComputedStyle(document.body).fontSize))).toBe(16);
+  }
 });
 
 async function claimKeyOf(link: string) {
