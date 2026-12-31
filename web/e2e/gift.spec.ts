@@ -164,11 +164,15 @@ test("USDT bucket: approve and create, claim until empty", async ({ page, browse
 test("without a wallet, the gift page explains how to get one", async ({ page, browser }, info) => {
   const { link } = await createBucket(page, holder, { token: "ETH", count: "30", amount: "0.001" });
   const gift = await openGift(browser, link);
-  await expect(gift.getByRole("heading", { name: "First, get a wallet" })).toBeVisible();
   const open = gift.getByRole("link", { name: "Open in MetaMask" });
-  if (info.project.name === "phone")
+  if (info.project.name === "phone") {
+    await expect(gift.getByRole("heading", { name: "Open your gift in MetaMask" })).toBeVisible();
     await expect(open).toHaveAttribute("href", /^https:\/\/link\.metamask\.io\/dapp\/localhost:3210\/gift\/\d+$/);
-  else await expect(open).toHaveCount(0);
+    await expect(gift.locator("a, button")).toHaveCount(1); // one way forward, whether the app is installed or not
+  } else {
+    await expect(gift.getByRole("heading", { name: "First, get a wallet" })).toBeVisible();
+    await expect(open).toHaveCount(0);
+  }
   await noSidewaysScroll(gift);
   await shot(gift, "9-no-wallet");
 

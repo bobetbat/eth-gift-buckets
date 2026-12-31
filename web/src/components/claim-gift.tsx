@@ -12,7 +12,7 @@ import { formatAmount, formatUsd, shortAddress } from "@/lib/format";
 import { contract, parseBucketId, useBucket, useMetaMaskLink, usePrices, useWallet } from "@/lib/hooks";
 import { claimTypedData, deriveClaimAccount, looksComplete } from "@/lib/password";
 import { confirmed } from "@/lib/tx";
-import { Button, Notice, Skeleton, Wordmark } from "./ui";
+import { Button, ButtonLink, Notice, Skeleton, Wordmark } from "./ui";
 
 const SENDING = "Sending your gift";
 
@@ -240,9 +240,26 @@ export function ClaimGift({ id: idText }: { id: string }) {
 
 function GetWallet() {
   const phoneLink = useMetaMaskLink();
+  if (phoneLink)
+    return (
+      <>
+        <h2 className="text-xl font-bold">Open your gift in MetaMask</h2>
+        <p className="mt-1 text-muted">
+          MetaMask is a free app that holds your gift. If you do not have it yet, this button takes you to your app store.
+        </p>
+        <ButtonLink href={phoneLink} className="mt-5 w-full">
+          Open in MetaMask
+        </ButtonLink>
+        <div className="mt-5">
+          <Notice>
+            <strong>New to MetaMask?</strong> Install it, create a wallet and write down the recovery phrase it gives you.
+            Never share that phrase. Then come back to this page and tap the button again.
+          </Notice>
+        </div>
+      </>
+    );
+
   const step = "flex size-8 shrink-0 items-center justify-center rounded-full bg-sunken font-bold";
-  const action =
-    "mt-3 inline-flex min-h-12 w-full items-center justify-center rounded-xl px-5 text-base font-semibold transition-colors";
   return (
     <>
       <h2 className="text-xl font-bold">First, get a wallet</h2>
@@ -253,39 +270,19 @@ function GetWallet() {
           <div className="flex-1">
             <p className="font-semibold">Install MetaMask and create a wallet</p>
             <p className="text-sm text-muted">Write down the recovery phrase it gives you. Never share it.</p>
-            <a
-              href="https://metamask.io/download"
-              target="_blank"
-              rel="noreferrer"
-              className={`${action} bg-brand text-on-brand hover:bg-brand-hover`}
-            >
+            <ButtonLink href="https://metamask.io/download" target="_blank" rel="noreferrer" className="mt-3 w-full">
               Get MetaMask
-            </a>
+            </ButtonLink>
           </div>
         </li>
         <li className="flex gap-3">
           <span className={step}>2</span>
           <div className="flex-1">
-            <p className="font-semibold">{phoneLink ? "Open this gift in MetaMask" : "Come back to this page"}</p>
-            <p className="text-sm text-muted">
-              {phoneLink ? "Come back here once your wallet is ready." : "Reload it once your wallet is ready."}
-            </p>
-            {phoneLink ? (
-              <a
-                href={phoneLink}
-                className={`${action} border border-field-line hover:bg-sunken`}
-              >
-                Open in MetaMask
-              </a>
-            ) : (
-              <button
-                type="button"
-                onClick={() => window.location.reload()}
-                className={`${action} border border-field-line hover:bg-sunken`}
-              >
-                Reload this page
-              </button>
-            )}
+            <p className="font-semibold">Come back to this page</p>
+            <p className="text-sm text-muted">Reload it once your wallet is ready.</p>
+            <Button variant="secondary" className="mt-3 w-full" onClick={() => window.location.reload()}>
+              Reload this page
+            </Button>
           </div>
         </li>
       </ol>
