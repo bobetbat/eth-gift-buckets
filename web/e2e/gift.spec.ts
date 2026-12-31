@@ -171,6 +171,16 @@ test("without a wallet, the gift page explains how to get one", async ({ page, b
   else await expect(open).toHaveCount(0);
   await noSidewaysScroll(gift);
   await shot(gift, "9-no-wallet");
+
+  // Creators who open the site in their phone's normal browser are sent to the MetaMask app too.
+  for (const path of ["/", "/new", "/testnet/new"]) {
+    await gift.goto(path);
+    if (info.project.name === "phone")
+      await expect(open).toHaveAttribute("href", `https://link.metamask.io/dapp/localhost:3210${path}`);
+    else await expect(gift.getByText("No wallet found in this browser.")).toBeVisible();
+    await noSidewaysScroll(gift);
+  }
+  await shot(gift, "14-creator-no-wallet");
 });
 
 test("when the fee reserve is empty, the creator can top it up or a funded wallet can pay", async ({ page, browser, request }, info) => {

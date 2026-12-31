@@ -9,7 +9,7 @@ import { ETH, chain, explorerTx, tokenOf } from "@/lib/config";
 import { AppError, messageFor, readableError } from "@/lib/errors";
 import { claimFromReserve } from "@/lib/fees";
 import { formatAmount, formatUsd, shortAddress } from "@/lib/format";
-import { contract, parseBucketId, useBucket, useMounted, usePrices, useWallet } from "@/lib/hooks";
+import { contract, parseBucketId, useBucket, useMetaMaskLink, usePrices, useWallet } from "@/lib/hooks";
 import { claimTypedData, deriveClaimAccount, looksComplete } from "@/lib/password";
 import { confirmed } from "@/lib/tx";
 import { Button, Notice, Skeleton, Wordmark } from "./ui";
@@ -239,9 +239,7 @@ export function ClaimGift({ id: idText }: { id: string }) {
 }
 
 function GetWallet() {
-  const mounted = useMounted();
-  const phone = mounted && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-  const here = mounted ? `${window.location.host}${window.location.pathname}` : "";
+  const phoneLink = useMetaMaskLink();
   const step = "flex size-8 shrink-0 items-center justify-center rounded-full bg-sunken font-bold";
   const action =
     "mt-3 inline-flex min-h-12 w-full items-center justify-center rounded-xl px-5 text-base font-semibold transition-colors";
@@ -268,13 +266,13 @@ function GetWallet() {
         <li className="flex gap-3">
           <span className={step}>2</span>
           <div className="flex-1">
-            <p className="font-semibold">{phone ? "Open this gift in MetaMask" : "Come back to this page"}</p>
+            <p className="font-semibold">{phoneLink ? "Open this gift in MetaMask" : "Come back to this page"}</p>
             <p className="text-sm text-muted">
-              {phone ? "Come back here once your wallet is ready." : "Reload it once your wallet is ready."}
+              {phoneLink ? "Come back here once your wallet is ready." : "Reload it once your wallet is ready."}
             </p>
-            {phone ? (
+            {phoneLink ? (
               <a
-                href={`https://link.metamask.io/dapp/${here}`}
+                href={phoneLink}
                 className={`${action} border border-field-line hover:bg-sunken`}
               >
                 Open in MetaMask
