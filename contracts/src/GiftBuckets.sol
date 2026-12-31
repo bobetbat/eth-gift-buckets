@@ -89,19 +89,23 @@ contract GiftBuckets is EIP712, ReentrancyGuard {
     /// @param giftCount Number of gifts.
     /// @param claimKey Address of the key derived from the password and `salt`.
     /// @param salt Random value mixed into the password derivation.
-    function createBucket(address token, uint96 amountPerGift, uint32 giftCount, address claimKey, bytes32 salt)
-        external
-        payable
-        nonReentrant
-        returns (uint256 bucketId)
-    {
+    /// @param claimFees ETH forwarded to `claimKey`, which pays the network fee for each claim. Anyone who knows the
+    ///        password controls it, so keep it small. It is not part of the bucket and `withdraw` does not return it.
+    function createBucket(
+        address token,
+        uint96 amountPerGift,
+        uint32 giftCount,
+        address claimKey,
+        bytes32 salt,
+        uint96 claimFees
+    ) external payable nonReentrant returns (uint256 bucketId) {
         if (!isSupportedToken[token]) revert UnsupportedToken(token);
         if (amountPerGift == 0) revert ZeroAmount();
         if (giftCount == 0) revert ZeroGifts();
         if (claimKey == address(0)) revert ZeroClaimKey();
 
         uint256 total = uint256(amountPerGift) * giftCount;
-        uint256 expectedEth = token == ETH ? total : 0;
+        uint256 expectedEth = (token == ETH ? total : 0) + claimFees;
         if (msg.value != expectedEth) revert WrongEthAmount(expectedEth, msg.value);
 
         bucketId = ++bucketCount;
@@ -125,9 +129,10 @@ contract GiftBuckets is EIP712, ReentrancyGuard {
             uint256 received = IERC20(token).balanceOf(address(this)) - balanceBefore;
             if (received != total) revert WrongTokenAmount(total, received);
         }
+        if (claimFees != 0) Address.sendValue(payable(claimKey), claimFees);
     }
 
-    /// @notice Send one gift to `recipient`. Anyone may submit it, so a relayer can pay the network fee.
+    /// @notice Send one gift to `recipient`. Anyone may submit it, so the claim key can pay the network fee.
     /// @param signature Signature by the bucket's claim key over `claimDigest(bucketId, recipient)`.
     function claim(uint256 bucketId, address recipient, bytes calldata signature) external nonReentrant {
         Bucket storage bucket = _existing(bucketId);

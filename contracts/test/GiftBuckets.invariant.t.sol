@@ -31,10 +31,10 @@ contract Handler is Test {
         if (useToken) {
             token.mint(creator, total);
             token.approve(address(gifts), total);
-            gifts.createBucket(address(token), amount, count, vm.addr(PK), 0);
+            gifts.createBucket(address(token), amount, count, vm.addr(PK), 0, 0);
         } else {
-            vm.deal(creator, creator.balance + total);
-            gifts.createBucket{value: total}(address(0), amount, count, vm.addr(PK), 0);
+            vm.deal(creator, creator.balance + total + 7);
+            gifts.createBucket{value: total + 7}(address(0), amount, count, vm.addr(PK), 0, 7);
         }
         vm.stopPrank();
     }

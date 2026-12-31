@@ -1,5 +1,5 @@
 import { type Browser, type Page, expect, test } from "@playwright/test";
-import { createPublicClient, erc20Abi, http, parseEther } from "viem";
+import { createPublicClient, erc20Abi, http, parseAbi, parseEther } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { installWallet } from "./wallet";
 
@@ -53,11 +53,6 @@ async function openGift(browser: Browser, link: string, account?: string) {
     hasTouch,
     deviceScaleFactor,
   });
-  // Give each recipient their own address for the claim limit. Other requests stay untouched.
-  const ip = crypto.randomUUID();
-  await context.route("**/api/claim", (route) =>
-    route.continue({ headers: { ...route.request().headers(), "x-forwarded-for": ip } }),
-  );
   const page = await context.newPage();
   if (account) await installWallet(page, account);
   await page.goto(link);
@@ -116,6 +111,14 @@ test("ETH bucket: create, claim with empty wallets, limits, withdraw", async ({ 
   const gained = (await chain.getBalance({ address: creators[info.project.name][0] as `0x${string}` })) - before;
   expect(gained).toBeGreaterThan(parseEther("0.019"));
 
+  // The unused claim fees come back too.
+  const key = await claimKeyOf(link);
+  const reserve = await chain.getBalance({ address: key });
+  await shot(page, "7-return-fees");
+  await page.getByRole("button", { name: "Return unused fees" }).click();
+  await expect(page.getByRole("heading", { name: "Claim fees" })).toHaveCount(0);
+  expect(await chain.getBalance({ address: key })).toBeLessThan(reserve / 10n);
+
   const late = await openGift(browser, link, newWallet());
   await expect(late.getByRole("heading", { name: "This gift is closed" })).toBeVisible();
   await page.getByRole("link", { name: "← My buckets" }).click();
@@ -163,27 +166,49 @@ test("without a wallet, the gift page explains how to get one", async ({ page, b
   await shot(gift, "9-no-wallet");
 });
 
-test("when free claiming is down, a funded wallet can pay its own fee", async ({ page, browser }, info) => {
+test("when the fee reserve is empty, the creator can top it up or a funded wallet can pay", async ({ page, browser, request }, info) => {
   const payer = info.project.name === "phone" ? "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc" : "0x976EA74026E726554dB657fA54763abd0C3a0aa9";
-  const { password, link } = await createBucket(page, holder, { token: "ETH", count: "1", amount: "0.5" });
+  const { password, link } = await createBucket(page, holder, { token: "ETH", count: "2", amount: "0.5" });
+  const key = await claimKeyOf(link);
+  expect(await chain.getBalance({ address: key })).toBeGreaterThan(0n);
+  await request.post("http://127.0.0.1:8555", { data: { jsonrpc: "2.0", id: 1, method: "anvil_setBalance", params: [key, "0x0"] } });
+
   const gift = await openGift(browser, link, payer);
-  await gift.route("**/api/claim", (route) => route.fulfill({ status: 503, json: { error: "RelayerUnavailable" } }));
   await claim(gift, password);
   await gift.getByRole("button", { name: "Pay the fee and claim" }).click();
   await expect(gift.getByRole("heading", { name: "0.5 ETH is yours" })).toBeVisible();
+
+  await page.reload();
+  const connect = page.getByRole("button", { name: "Connect wallet" });
+  const add = page.getByRole("button", { name: /^Add .* ETH$/ });
+  await expect(connect.or(add)).toBeVisible();
+  if (await connect.isVisible()) await connect.click();
+  await shot(page, "10-low-fees");
+  await add.click();
+  await expect(page.getByText("This may not cover the gifts that are left.")).toHaveCount(0);
+  const next = await openGift(browser, link, newWallet());
+  await claim(next, password);
+  await expect(next.getByRole("heading", { name: "0.5 ETH is yours" })).toBeVisible();
 });
 
-test("the free-claim endpoint refuses bad requests", async ({ request }) => {
-  const headers = { "x-forwarded-for": crypto.randomUUID() };
-  const recipient = newWallet();
-  const post = (data: unknown) => request.post("/api/claim", { headers, data });
-  expect((await post({})).status()).toBe(400);
-  expect((await post({ bucketId: "-1", recipient, signature: `0x${"11".repeat(65)}` })).status()).toBe(400);
-  const unknown = await post({ bucketId: "999999", recipient, signature: `0x${"11".repeat(65)}` });
-  expect(await unknown.json()).toEqual({ error: "UnknownBucket" });
-  for (let i = 0; i < 7; i++) await post({});
-  expect((await post({})).status()).toBe(429);
+test("people claiming at the same moment all get their gift", async ({ page, browser }, info) => {
+  const { password, link } = await createBucket(page, creators[info.project.name][0], { token: "ETH", count: "3", amount: "0.001" });
+  const wallets = [newWallet(), newWallet(), newWallet()];
+  const gifts = await Promise.all(wallets.map((w) => openGift(browser, link, w)));
+  await Promise.all(gifts.map((g) => claim(g, password)));
+  await Promise.all(gifts.map((g) => expect(g.getByRole("heading", { name: "0.001 ETH is yours" })).toBeVisible({ timeout: 45_000 })));
+  for (const address of wallets) expect(await chain.getBalance({ address })).toBe(parseEther("0.001"));
 });
+
+async function claimKeyOf(link: string) {
+  const abi = parseAbi([
+    "struct Bucket { address creator; uint96 amountPerGift; address token; uint32 giftCount; uint32 claimedCount; bool closed; address claimKey; bytes32 salt; }",
+    "function getBucket(uint256) view returns (Bucket)",
+  ]);
+  // Third contract the local script deploys, so its address never changes.
+  const address = "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0";
+  return (await chain.readContract({ address, abi, functionName: "getBucket", args: [BigInt(link.split("/").pop()!)] })).claimKey;
+}
 
 async function tokenAddresses() {
   // Deployed first and second by the local script, so their addresses never change.

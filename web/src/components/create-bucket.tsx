@@ -1,5 +1,6 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import { type Hash, erc20Abi, parseEventLogs, parseUnits } from "viem";
@@ -8,6 +9,7 @@ import { getConnection, readContract, switchChain, waitForTransactionReceipt, wr
 import { giftBucketsAbi } from "@/lib/abi";
 import { ETH, chain, contractAddress, tokens } from "@/lib/config";
 import { AppError, readableError } from "@/lib/errors";
+import { claimFeeReserve } from "@/lib/fees";
 import { formatAmount, formatBalance, formatUsd } from "@/lib/format";
 import { contract, usePrices, useWallet } from "@/lib/hooks";
 import { deriveClaimAccount, generatePassword, randomSalt } from "@/lib/password";
@@ -35,7 +37,7 @@ export function CreateBucket() {
 
   const token = tokens.find((t) => t.symbol === symbol) ?? ETH;
   const isEth = token === ETH;
-  const ethBalance = useBalance({ address, chainId: chain.id, query: { enabled: isEth } });
+  const ethBalance = useBalance({ address, chainId: chain.id, query: { enabled: Boolean(address) } });
   const tokenBalance = useReadContract({
     address: token.address,
     abi: erc20Abi,
@@ -52,6 +54,12 @@ export function CreateBucket() {
   const amount = amountPattern.test(typedAmount) ? parseUnits(typedAmount, token.decimals) : ZERO;
   const total = amount * BigInt(count);
   const price = prices?.[token.symbol];
+  const feePerGift = useQuery({
+    queryKey: ["claim-fee-reserve"],
+    queryFn: () => claimFeeReserve(config),
+    refetchInterval: 30_000,
+  }).data;
+  const claimFees = feePerGift === undefined ? undefined : feePerGift * BigInt(count);
 
   const countError = countText && (count < 1 || count > MAX_GIFTS) ? `Enter a number from 1 to ${MAX_GIFTS}.` : "";
   const amountError =
@@ -59,7 +67,9 @@ export function CreateBucket() {
       ? `Enter an amount above zero with up to ${token.decimals} decimals.`
       : "";
   const tooMuch = balance !== undefined && total > balance;
-  const valid = count >= 1 && count <= MAX_GIFTS && amount > ZERO && amount <= MAX_AMOUNT && !tooMuch;
+  const ethNeeded = (isEth ? total : ZERO) + (claimFees ?? ZERO);
+  const noFeeEth = !tooMuch && total > ZERO && ethBalance.data !== undefined && ethNeeded > ethBalance.data.value;
+  const valid = count >= 1 && count <= MAX_GIFTS && amount > ZERO && amount <= MAX_AMOUNT && !tooMuch && !noFeeEth;
 
   async function confirmed(hash: Hash) {
     const receipt = await waitForTransactionReceipt(config, { hash, chainId: chain.id });
@@ -68,7 +78,7 @@ export function CreateBucket() {
   }
 
   async function submit() {
-    if (!address) return;
+    if (!address || claimFees === undefined) return;
     setError("");
     try {
       if (getConnection(config).chainId !== chain.id) {
@@ -106,12 +116,12 @@ export function CreateBucket() {
         }
       }
 
-      setProgress(`${isEth ? "" : "Step 2 of 2: "}Confirm ${formatAmount(total, token)} in your wallet`);
+      setProgress(`${isEth ? "" : "Step 2 of 2: "}Confirm ${isEth ? formatAmount(ethNeeded, ETH) : `${formatAmount(total, token)} plus claim fees`} in your wallet`);
       const hash = await writeContract(config, {
         ...contract,
         functionName: "createBucket",
-        args: [token.address, amount, count, claimKey, salt],
-        value: isEth ? total : ZERO,
+        args: [token.address, amount, count, claimKey, salt, claimFees],
+        value: ethNeeded,
       });
       setProgress("Filling your bucket");
       const receipt = await confirmed(hash);
@@ -130,7 +140,7 @@ export function CreateBucket() {
 
   const summary = (
     <aside className="h-fit rounded-2xl bg-sunken p-5 lg:sticky lg:top-6" aria-label="Bucket summary">
-      <p className="text-sm text-muted">Total to transfer</p>
+      <p className="text-sm text-muted">Gifts total</p>
       <p className="text-2xl font-bold break-words" data-testid="total">
         {formatAmount(total, token)}
       </p>
@@ -144,7 +154,18 @@ export function CreateBucket() {
           </p>
         </div>
       )}
-      <p className="mt-4 text-sm text-muted">Your wallet also shows a network fee before you confirm.</p>
+      {total > ZERO && claimFees !== undefined && (
+        <div className="mt-4 border-t border-line pt-4">
+          <p className="font-semibold" data-testid="claim-fees">
+            + {formatBalance(claimFees, ETH)} for claim fees
+          </p>
+          <p className="text-sm text-muted">
+            {prices?.ETH ? `${formatUsd(claimFees, ETH, prices.ETH)}. `.replace(/^a/, "A") : ""}This lets people claim without owning any ETH. You can take back what
+            is not used.
+          </p>
+        </div>
+      )}
+      <p className="mt-4 text-sm text-muted">Your wallet also shows its own network fee before you confirm.</p>
     </aside>
   );
 
@@ -190,7 +211,7 @@ export function CreateBucket() {
             I have saved the password
           </label>
           <div className="mt-4 grid gap-3 sm:flex sm:flex-row-reverse sm:justify-end">
-            <Button disabled={!saved || !valid} busy={Boolean(progress)} onClick={submit}>
+            <Button disabled={!saved || !valid || claimFees === undefined} busy={Boolean(progress)} onClick={submit}>
               Create bucket
             </Button>
             <Button variant="secondary" disabled={Boolean(progress)} onClick={() => setPassword("")}>
@@ -299,6 +320,11 @@ export function CreateBucket() {
         {tooMuch && (
           <div className="mt-4">
             <Notice tone="error">That is more than the {formatBalance(balance ?? ZERO, token)} in your wallet.</Notice>
+          </div>
+        )}
+        {noFeeEth && (
+          <div className="mt-4">
+            <Notice tone="error">You need a little more ETH in your wallet to cover the claim fees.</Notice>
           </div>
         )}
         <Button type="submit" disabled={!valid} className="mt-5 w-full sm:w-auto">

@@ -1,6 +1,6 @@
 # ETH Gift Buckets: plan
 
-Status, 2026-12-30: the contract, web app and relayer are written and tested on a local network. Nothing is deployed, and no independent review has been done.
+Status, 2026-12-31: the contract and web app are written and tested on a local network. The contract is on Sepolia. No independent review has been done.
 
 ## Goal
 
@@ -27,7 +27,7 @@ A contract can recognize a wallet but not a person. Anyone who knows the passwor
 1. Connect a wallet.
 2. Choose a token (ETH by default), the number of gifts and the amount per gift. The app shows the total and its approximate dollar value.
 3. The app generates one password in the browser. The creator saves it before funding.
-4. Press **Create bucket**. The wallet asks to transfer the exact total. ETH takes one confirmation. USDC and USDT normally take two: approve the exact total, then create the bucket.
+4. Press **Create bucket**. The wallet asks to transfer the exact total plus the claim fees. ETH takes one confirmation. USDC and USDT normally take two: approve the exact total, then create the bucket.
 5. Share the link and password. A dashboard shows claimed and unclaimed gifts and a Withdraw button.
 
 ### Recipient
@@ -67,8 +67,8 @@ One Solidity contract, [GiftBuckets.sol](contracts/src/GiftBuckets.sol), holds e
 
 | Function | Who calls it | What it does |
 |---|---|---|
-| `createBucket(token, amountPerGift, giftCount, claimKey, salt)` | Any creator | Takes exactly `amountPerGift × giftCount` of the token. Rejects unsupported tokens, zero values and tokens that arrive short. |
-| `claim(bucketId, recipient, signature)` | Relayer, or anyone | Verifies the password signature, enforces one gift per wallet, and pays the fixed gift to `recipient`. |
+| `createBucket(token, amountPerGift, giftCount, claimKey, salt, claimFees)` | Any creator | Takes exactly `amountPerGift × giftCount` of the token, plus `claimFees` in ETH, which it forwards to the claim key. Rejects unsupported tokens, zero values and tokens that arrive short. |
+| `claim(bucketId, recipient, signature)` | The bucket's claim key, or anyone | Verifies the password signature, enforces one gift per wallet, and pays the fixed gift to `recipient`. |
 | `withdraw(bucketId)` | That bucket's creator | Closes the bucket and returns the remaining funds to the creator. |
 
 The contract also lists each creator's bucket IDs, so the app can show "My buckets" without a separate index.
@@ -100,14 +100,16 @@ The contract updates state before sending ETH, uses a reentrancy guard, and reli
 
 ## Network fees
 
-New wallets have no ETH, so a small server called a relayer submits claims and pays the fee.
+New wallets have no ETH, so the creator pays for claims when creating the bucket. There is no server or separate fee wallet.
 
-- Its wallet holds only a small fee balance. It cannot redirect or withdraw gifts.
-- It simulates each claim before sending, limits request rates, and serves only approved creators' buckets.
-- The password stays in the browser. The relayer receives only the signature.
-- If the relayer is down, the creator or anyone else with ETH can submit the signed claim.
+- The creator approves one payment: the gifts plus a small fee reserve in ETH. The contract forwards the reserve to the bucket's claim key.
+- When someone claims, their browser derives that key from the password and uses it to pay the network fee.
+- The reserve is three times the current price of the gas each claim may need. The creator can top it up, and can take back what is left with the gift password.
+- If the reserve runs out, anyone with ETH can submit the signed claim and pay the fee.
 
-At 2.75 gwei and $1,570 per ETH (checked 2026-12-30), a 100,000-gas claim costs about $0.43. This is an estimate; measure it on Sepolia.
+Accepted risk: anyone who knows the password controls the reserve and could take it. It is small, and the gifts themselves stay protected by the contract.
+
+Claims measured on Sepolia use up to 571,000 gas, against about 144,000 under mainnet's current rules. Measure again before a mainnet launch.
 
 ## What stays public
 
@@ -116,16 +118,16 @@ Wallet addresses, gift amounts and claim times are visible onchain to anyone. Th
 ## Technology
 
 - Contract: Solidity, Foundry, OpenZeppelin.
-- Web app and relayer: Next.js, TypeScript, viem and wagmi.
+- Web app: Next.js, TypeScript, viem and wagmi.
 - Network: Sepolia for testing, then Ethereum mainnet.
 
 ## Build steps
 
 1. **Contract (done).** Contract, unit, fuzz, invariant and fork tests, and static analysis.
 2. **Web app (done, local only).** Creator and recipient screens, tested at phone and desktop sizes. Still to test on a phone inside the real MetaMask app.
-3. **Relayer (done, local only).** Free claims, limits and the manual fallback. Request limits are per server process and need a shared store before running more than one.
+3. **Claim fees (done, local only).** Paid by the creator from a reserve on the bucket's claim key.
 4. **Test network.** Deploy to Sepolia. Run a full 5-gift bucket with people who have not used MetaMask.
-5. **Security review.** A reviewer who did not write the code checks the contract, app and relayer. Fix and retest.
+5. **Security review.** A reviewer who did not write the code checks the contract and app. Fix and retest.
 6. **Mainnet.** Verify the published source. Start with one small bucket before a $100 one. The owner reviews and signs every mainnet transaction.
 
 Automated tests and an AI review do not equal a professional audit. Get one before opening the app to other creators or holding large sums.

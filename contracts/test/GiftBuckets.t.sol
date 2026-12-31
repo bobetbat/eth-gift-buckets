@@ -42,7 +42,7 @@ contract GiftBucketsTest is Base {
         createEth(1, 1);
         vm.deal(alice, 1);
         vm.prank(alice);
-        gifts.createBucket{value: 1}(ETH, 1, 1, claimKey, SALT);
+        gifts.createBucket{value: 1}(ETH, 1, 1, claimKey, SALT, 0);
         uint256 closed = createEth(1, 1);
         vm.prank(creator);
         gifts.withdraw(closed);
@@ -52,6 +52,34 @@ contract GiftBucketsTest is Base {
         assertEq(ids[1], 3);
         assertEq(gifts.bucketIdsOf(alice)[0], 2);
         assertEq(gifts.bucketIdsOf(bob).length, 0);
+    }
+
+    function test_ClaimFeesGoToTheClaimKeyNotTheBucket() public {
+        vm.startPrank(creator);
+        vm.expectRevert(abi.encodeWithSelector(GiftBuckets.WrongEthAmount.selector, 2.1 ether, 2 ether));
+        gifts.createBucket{value: 2 ether}(ETH, 1 ether, 2, claimKey, SALT, 0.1 ether);
+        uint256 id = gifts.createBucket{value: 2.1 ether}(ETH, 1 ether, 2, claimKey, SALT, 0.1 ether);
+        vm.stopPrank();
+        assertEq(claimKey.balance, 0.1 ether);
+        assertEq(address(gifts).balance, 2 ether);
+        assertEq(gifts.remainingAmount(id), 2 ether);
+    }
+
+    function test_TokenBucketTakesClaimFeesInEth() public {
+        token.mint(creator, 40e6);
+        vm.startPrank(creator);
+        token.approve(address(gifts), 40e6);
+        gifts.createBucket{value: 0.1 ether}(address(token), 20e6, 2, claimKey, SALT, 0.1 ether);
+        vm.stopPrank();
+        assertEq(claimKey.balance, 0.1 ether);
+        assertEq(address(gifts).balance, 0);
+        assertEq(token.balanceOf(address(gifts)), 40e6);
+    }
+
+    function test_RevertWhen_ClaimKeyRefusesFees() public {
+        vm.prank(creator);
+        vm.expectRevert();
+        gifts.createBucket{value: 2 ether}(ETH, 1 ether, 1, address(token), SALT, 1 ether);
     }
 
     function test_RecipientsAreListedPerBucket() public {
@@ -74,34 +102,34 @@ contract GiftBucketsTest is Base {
     function test_RevertWhen_EthPaymentIsNotExact() public {
         vm.startPrank(creator);
         vm.expectRevert(abi.encodeWithSelector(GiftBuckets.WrongEthAmount.selector, 2 ether, 1 ether));
-        gifts.createBucket{value: 1 ether}(ETH, 1 ether, 2, claimKey, SALT);
+        gifts.createBucket{value: 1 ether}(ETH, 1 ether, 2, claimKey, SALT, 0);
         vm.expectRevert(abi.encodeWithSelector(GiftBuckets.WrongEthAmount.selector, 2 ether, 3 ether));
-        gifts.createBucket{value: 3 ether}(ETH, 1 ether, 2, claimKey, SALT);
+        gifts.createBucket{value: 3 ether}(ETH, 1 ether, 2, claimKey, SALT, 0);
     }
 
     function test_RevertWhen_EthSentWithTokenBucket() public {
         vm.prank(creator);
         vm.expectRevert(abi.encodeWithSelector(GiftBuckets.WrongEthAmount.selector, 0, 1));
-        gifts.createBucket{value: 1}(address(token), 1, 1, claimKey, SALT);
+        gifts.createBucket{value: 1}(address(token), 1, 1, claimKey, SALT, 0);
     }
 
     function test_RevertWhen_ConfigInvalid() public {
         vm.startPrank(creator);
         vm.expectRevert(GiftBuckets.ZeroAmount.selector);
-        gifts.createBucket(ETH, 0, 1, claimKey, SALT);
+        gifts.createBucket(ETH, 0, 1, claimKey, SALT, 0);
         vm.expectRevert(GiftBuckets.ZeroGifts.selector);
-        gifts.createBucket(ETH, 1, 0, claimKey, SALT);
+        gifts.createBucket(ETH, 1, 0, claimKey, SALT, 0);
         vm.expectRevert(GiftBuckets.ZeroClaimKey.selector);
-        gifts.createBucket{value: 1}(ETH, 1, 1, address(0), SALT);
+        gifts.createBucket{value: 1}(ETH, 1, 1, address(0), SALT, 0);
         vm.expectRevert(abi.encodeWithSelector(GiftBuckets.UnsupportedToken.selector, alice));
-        gifts.createBucket(alice, 1, 1, claimKey, SALT);
+        gifts.createBucket(alice, 1, 1, claimKey, SALT, 0);
     }
 
     function test_RevertWhen_TokenNotApproved() public {
         token.mint(creator, 100);
         vm.prank(creator);
         vm.expectRevert();
-        gifts.createBucket(address(token), 100, 1, claimKey, SALT);
+        gifts.createBucket(address(token), 100, 1, claimKey, SALT, 0);
     }
 
     function test_RevertWhen_TokenTakesTransferFee() public {
@@ -109,7 +137,7 @@ contract GiftBucketsTest is Base {
         vm.startPrank(creator);
         feeToken.approve(address(gifts), 1000);
         vm.expectRevert(abi.encodeWithSelector(GiftBuckets.WrongTokenAmount.selector, 1000, 990));
-        gifts.createBucket(address(feeToken), 1000, 1, claimKey, SALT);
+        gifts.createBucket(address(feeToken), 1000, 1, claimKey, SALT, 0);
     }
 
     function test_RevertWhen_DeployedWithBadTokenList() public {
@@ -141,7 +169,7 @@ contract GiftBucketsTest is Base {
         usdtLike.mint(creator, 40e6);
         vm.startPrank(creator);
         usdtLike.approve(address(gifts), 40e6);
-        uint256 id = gifts.createBucket(address(usdtLike), 20e6, 2, claimKey, SALT);
+        uint256 id = gifts.createBucket(address(usdtLike), 20e6, 2, claimKey, SALT, 0);
         vm.stopPrank();
         claim(id, alice);
         assertEq(usdtLike.balanceOf(alice), 20e6);

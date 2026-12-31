@@ -65,7 +65,7 @@ contract Reenterer {
     }
 
     function create(uint96 amount, uint32 count, address key) external payable returns (uint256) {
-        return gifts.createBucket{value: msg.value}(address(0), amount, count, key, bytes32(0));
+        return gifts.createBucket{value: msg.value}(address(0), amount, count, key, bytes32(0), 0);
     }
 
     function withdraw(uint256 id) external {

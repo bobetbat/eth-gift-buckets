@@ -144,6 +144,11 @@ export const giftBucketsAbi = [
         "name": "salt",
         "type": "bytes32",
         "internalType": "bytes32"
+      },
+      {
+        "name": "claimFees",
+        "type": "uint96",
+        "internalType": "uint96"
       }
     ],
     "outputs": [

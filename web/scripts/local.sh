@@ -22,7 +22,6 @@ echo "GiftBuckets $gifts on $rpc"
 
 export NEXT_PUBLIC_CHAIN_ID=31337 NEXT_PUBLIC_RPC_URL="$rpc" NEXT_PUBLIC_SITE_URL="http://localhost:$port"
 export NEXT_PUBLIC_CONTRACT_ADDRESS="$gifts" NEXT_PUBLIC_USDC_ADDRESS="$usdc" NEXT_PUBLIC_USDT_ADDRESS="$usdt"
-export RELAYER_PRIVATE_KEY=0x2a871d0798f97d79848a013d4936a73bf4cc922c825d33c1cf7073dff6d409c6 RELAYER_CREATORS="*"
 if [ "${1:-}" = "--production" ]; then
   yarn next build
   yarn next start --port "$port"

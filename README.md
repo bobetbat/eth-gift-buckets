@@ -2,7 +2,7 @@
 
 Fund a bucket of equal gifts in ETH, USDC or USDT. Recipients claim one gift per wallet with a shared password.
 
-The contract and web app work on a local network. The contract is on the Sepolia test network at [`0x862e65B7F87571D41b53773FA72cd315fcb37b9e`](https://sepolia.etherscan.io/address/0x862e65B7F87571D41b53773FA72cd315fcb37b9e). It is not on mainnet and has not been independently reviewed. See [PLAN.md](PLAN.md).
+The contract and web app work on a local network. The contract is on the Sepolia test network at [`0x556b7091E8F74544BDeBEd02BF3f153854934BA8`](https://sepolia.etherscan.io/address/0x556b7091E8F74544BDeBEd02BF3f153854934BA8). Nothing is on mainnet, and nothing has been independently reviewed. See [PLAN.md](PLAN.md).
 
 ## Run it locally
 
@@ -41,4 +41,4 @@ The script refuses every other network. Set the printed address as `NEXT_PUBLIC_
 
 ## Deploying the web app
 
-Copy `web/.env.example` for the settings. The free-claim server needs its own wallet with only a small fee balance. It must run behind a proxy that sets `x-forwarded-for` itself; otherwise callers can fake it and avoid the claim limit.
+Copy `web/.env.example` for the settings. There is no server key or fee wallet: each bucket carries the ETH that pays for its own claims.
