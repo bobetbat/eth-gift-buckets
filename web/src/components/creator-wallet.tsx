@@ -31,11 +31,8 @@ export function RequireWallet({ intro, children }: { intro: React.ReactNode; chi
           <>
             <ButtonLink href={metaMaskLink}>Open in MetaMask</ButtonLink>
             <p className="text-muted">
-              On a phone, your wallet only works with this site inside the MetaMask app. If you do not have the app yet,{" "}
-              <a className="font-semibold underline" href="https://metamask.io/download" target="_blank" rel="noreferrer">
-                get MetaMask
-              </a>{" "}
-              first.
+              On a phone, your wallet only works with this site inside the MetaMask app. If you do not have the app yet,
+              this button takes you to your app store.
             </p>
           </>
         ) : (
