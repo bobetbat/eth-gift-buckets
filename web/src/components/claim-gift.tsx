@@ -289,7 +289,7 @@ function GetWallet() {
             <p className="font-semibold">{t.gift.install}</p>
             <p className="text-sm text-muted">{t.gift.installText}</p>
             <ButtonLink href="https://metamask.io/download" target="_blank" rel="noreferrer" className="mt-3 w-full">
-              {t.gift.installButton}
+              {t.connect.getApp}
             </ButtonLink>
           </div>
         </li>

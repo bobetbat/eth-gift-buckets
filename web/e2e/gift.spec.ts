@@ -190,14 +190,43 @@ test("without a wallet in the browser, a phone connects to the MetaMask app and 
 
   if (phone) {
     // Tapping it asks the MetaMask app to connect, through MetaMask's relay.
+    await gift.clock.install();
     await connect.click();
     await expect(gift.getByRole("button", { name: "Waiting for MetaMask" })).toBeVisible();
-    await expect(gift.getByRole("link", { name: "Open or install it" })).toHaveAttribute(
-      "href",
-      /^https:\/\/metamask\.app\.link\/connect\/mwp\?p=.+/,
-    );
     await noSidewaysScroll(gift);
     await shot(gift, "9-waiting-for-app");
+
+    // There is no such app here, so the page stays in front, and the same button now leads to the app store. For people
+    // who have the app after all, this link opens it with the same request.
+    const request = /^https:\/\/metamask\.app\.link\/connect\/mwp\?p=.+/;
+    const get = gift.getByRole("link", { name: "Get MetaMask" });
+    await expect(get).toHaveAttribute("href", request);
+    await expect(gift.getByText("MetaMask did not open")).toBeVisible();
+    await expect(gift.locator("main :is(a, button):not([role=group] *)")).toHaveCount(1); // still a single button
+    await noSidewaysScroll(gift);
+    await shot(gift, "9-get-metamask");
+
+    // Going to the app or the store and coming back, while the request is still open.
+    const front = (state: string) =>
+      gift.evaluate((value) => {
+        Object.defineProperty(document, "visibilityState", { value, configurable: true });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, state);
+    await front("hidden");
+    await expect(gift.getByRole("button", { name: "Waiting for MetaMask" })).toBeVisible();
+    await front("visible");
+    await expect(gift.getByRole("link", { name: "Open MetaMask" })).toHaveAttribute("href", request);
+    await expect(get).toHaveCount(0);
+    await shot(gift, "9-back-from-app");
+    await gift.clock.fastForward(60_000); // the request has run out, so they can start over
+    await expect(connect).toBeVisible();
+    await expect(gift.getByText("MetaMask did not answer")).toHaveCount(0);
+
+    // Someone without the app who takes a while still has one button, which leads to the store.
+    await connect.click();
+    await expect(get).toHaveAttribute("href", request, { timeout: 8_000 }); // not held up by the request that ran out
+    await gift.clock.fastForward(60_000);
+    await expect(get).toHaveAttribute("href", "https://metamask.app.link/");
   }
 
   // Creators get the same button.
@@ -380,6 +409,13 @@ test("a Russian phone gets the gift in Russian, and the switch keeps what was ty
   await expect(nobody.getByRole("heading", { name: "Вам подарок" })).toBeVisible();
   await noSidewaysScroll(nobody);
   await shot(nobody, "20-ru-no-wallet");
+  if (info.project.name === "phone") {
+    await nobody.getByRole("button", { name: "Подключить кошелёк" }).click();
+    await expect(nobody.getByRole("link", { name: "Установить MetaMask" })).toBeVisible();
+    await expect(nobody.getByText("MetaMask не открылся")).toBeVisible();
+    await noSidewaysScroll(nobody);
+    await shot(nobody, "20-ru-get-metamask");
+  }
 
   const wallet = newWallet();
   const gift = await openGift(browser, link, wallet, "ru-RU");
