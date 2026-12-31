@@ -1,15 +1,12 @@
 "use client";
 
-import { useState } from "react";
-import { readableError } from "@/lib/errors";
-import { useMetaMaskLink, useWallet } from "@/lib/hooks";
-import { Button, ButtonLink, Notice, Skeleton } from "./ui";
+import { useWallet } from "@/lib/hooks";
+import { ConnectWallet } from "./connect-wallet";
+import { Notice, Skeleton } from "./ui";
 
 /** Wraps creator pages, which need a connected wallet. */
 export function RequireWallet({ intro, children }: { intro: React.ReactNode; children: React.ReactNode }) {
   const wallet = useWallet();
-  const metaMaskLink = useMetaMaskLink();
-  const [error, setError] = useState("");
 
   if (!wallet.ready) return <Skeleton className="h-48" />;
   if (wallet.address) return children;
@@ -18,23 +15,7 @@ export function RequireWallet({ intro, children }: { intro: React.ReactNode; chi
       {intro}
       <div className="mt-6 grid gap-3 sm:justify-start">
         {wallet.hasWallet ? (
-          <Button
-            busy={wallet.isConnecting}
-            onClick={async () => {
-              setError("");
-              await wallet.connect().catch((e) => setError(readableError(e)));
-            }}
-          >
-            {wallet.isConnecting ? "Check your wallet…" : "Connect wallet"}
-          </Button>
-        ) : metaMaskLink ? (
-          <>
-            <ButtonLink href={metaMaskLink}>Open in MetaMask</ButtonLink>
-            <p className="text-muted">
-              On a phone, your wallet only works with this site inside the MetaMask app. If you do not have the app yet,
-              this button takes you to your app store.
-            </p>
-          </>
+          <ConnectWallet />
         ) : (
           <Notice>
             No wallet found in this browser. Install{" "}
@@ -44,7 +25,6 @@ export function RequireWallet({ intro, children }: { intro: React.ReactNode; chi
             , then reload this page.
           </Notice>
         )}
-        {error && <Notice tone="error">{error}</Notice>}
       </div>
     </section>
   );

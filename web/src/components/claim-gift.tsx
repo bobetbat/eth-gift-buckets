@@ -2,16 +2,17 @@
 
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { type Address, type Hash, type Hex, parseEventLogs } from "viem";
-import { useConfig, useReadContract } from "wagmi";
+import { useConfig, useDisconnect, useReadContract } from "wagmi";
 import { getConnection, readContract, switchChain, writeContract } from "wagmi/actions";
 import { giftBucketsAbi } from "@/lib/abi";
 import { ETH, chain, explorerTx, tokenOf } from "@/lib/config";
 import { AppError, messageFor, readableError } from "@/lib/errors";
 import { claimFromReserve } from "@/lib/fees";
 import { formatAmount, formatUsd, shortAddress } from "@/lib/format";
-import { contract, parseBucketId, useBucket, useMetaMaskLink, usePrices, useWallet } from "@/lib/hooks";
+import { contract, parseBucketId, useBucket, usePrices, useWallet } from "@/lib/hooks";
 import { claimTypedData, deriveClaimAccount, looksComplete } from "@/lib/password";
 import { confirmed } from "@/lib/tx";
+import { ConnectWallet } from "./connect-wallet";
 import { Button, ButtonLink, Notice, Skeleton, Wordmark } from "./ui";
 
 const SENDING = "Sending your gift";
@@ -23,6 +24,7 @@ export function ClaimGift({ id: idText }: { id: string }) {
   const inputId = useId();
   const config = useConfig();
   const wallet = useWallet();
+  const { mutate: disconnect } = useDisconnect();
   const prices = usePrices();
   const { data: bucket, isError, refetch } = useBucket(id);
   const claimedBefore = useReadContract({
@@ -86,6 +88,11 @@ export function ClaimGift({ id: idText }: { id: string }) {
               See the transfer on Etherscan
             </a>
           )}
+          {!done && (
+            <Button variant="secondary" onClick={() => disconnect({})}>
+              Use a different wallet
+            </Button>
+          )}
         </section>
       </div>
     );
@@ -111,12 +118,11 @@ export function ClaimGift({ id: idText }: { id: string }) {
       return;
     }
     try {
-      setProgress("Say yes in MetaMask");
+      setProgress("Checking the password");
       const recipient = await wallet.connect();
       if (await readContract(config, { ...contract, functionName: "hasClaimed", args: [bucketId, recipient] }))
         throw new AppError("This wallet has already claimed a gift from this bucket.");
 
-      setProgress("Checking the password");
       const account = await deriveClaimAccount(password, bucket!.salt);
       if (account.address !== bucket!.claimKey) throw new AppError(messageFor("WrongPassword"));
       const signature = await account.signTypedData(claimTypedData(bucketId, recipient));
@@ -169,8 +175,29 @@ export function ClaimGift({ id: idText }: { id: string }) {
       </section>
       <div aria-hidden className="h-2.5 bg-ribbon" />
       <section className="rounded-b-3xl bg-surface px-5 py-6 sm:px-6">
-        {wallet.hasWallet ? (
+        {!wallet.hasWallet ? (
+          <GetWallet />
+        ) : !wallet.address ? (
+          <>
+            <h2 className="text-xl font-bold">Connect your wallet</h2>
+            <p className="mt-1 mb-5 text-muted">Your gift goes straight to it. Next, you enter the password.</p>
+            <ConnectWallet className="min-h-14 w-full" />
+          </>
+        ) : (
           <form onSubmit={claim} noValidate>
+            <div className="mb-4 flex items-center justify-between gap-3 rounded-xl bg-sunken pl-4 text-sm">
+              <span>
+                Connected: <span className="font-semibold tabular-nums">{shortAddress(wallet.address)}</span>
+              </span>
+              <button
+                type="button"
+                disabled={Boolean(progress)}
+                onClick={() => disconnect({})}
+                className="min-h-12 rounded-xl px-4 font-semibold text-brand disabled:opacity-50"
+              >
+                Disconnect
+              </button>
+            </div>
             <label htmlFor={inputId} className="font-semibold">
               Gift password
             </label>
@@ -227,8 +254,6 @@ export function ClaimGift({ id: idText }: { id: string }) {
               </div>
             )}
           </form>
-        ) : (
-          <GetWallet />
         )}
       </section>
       <p className="mx-auto mt-5 max-w-sm text-center text-sm text-muted">
@@ -239,26 +264,6 @@ export function ClaimGift({ id: idText }: { id: string }) {
 }
 
 function GetWallet() {
-  const phoneLink = useMetaMaskLink();
-  if (phoneLink)
-    return (
-      <>
-        <h2 className="text-xl font-bold">Open your gift in MetaMask</h2>
-        <p className="mt-1 text-muted">
-          MetaMask is a free app that holds your gift. If you do not have it yet, this button takes you to your app store.
-        </p>
-        <ButtonLink href={phoneLink} className="mt-5 w-full">
-          Open in MetaMask
-        </ButtonLink>
-        <div className="mt-5">
-          <Notice>
-            <strong>New to MetaMask?</strong> Install it, create a wallet and write down the recovery phrase it gives you.
-            Never share that phrase. Then come back to this page and tap the button again.
-          </Notice>
-        </div>
-      </>
-    );
-
   const step = "flex size-8 shrink-0 items-center justify-center rounded-full bg-sunken font-bold";
   return (
     <>

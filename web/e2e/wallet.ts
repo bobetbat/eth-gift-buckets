@@ -46,6 +46,7 @@ export async function installWallet(page: Page, account: string, { wrongNetwork 
     const info = { uuid: "7f0c2a52-1d1b-4f8e-9a53-000000000001", name: "MetaMask", icon: "data:image/svg+xml,", rdns: "io.metamask" };
     const announce = () =>
       window.dispatchEvent(new CustomEvent("eip6963:announceProvider", { detail: Object.freeze({ info, provider }) }));
+    Object.assign(window, { ethereum: provider });
     window.addEventListener("eip6963:requestProvider", announce);
     announce();
   }, { address: account, wrongNetwork });

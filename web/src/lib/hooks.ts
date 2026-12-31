@@ -20,10 +20,11 @@ export function useWallet() {
   const connectors = useConnectors();
   const { mutateAsync, isPending } = useConnect();
 
-  const discovered = connectors.filter((c) => c.id !== "injected");
+  const app = connectors.find((c) => c.id === "metaMaskSDK"); // only set up in a phone's own browser
+  const discovered = connectors.filter((c) => c.id !== "injected" && c !== app);
   const preferred = discovered.find((c) => c.id.startsWith("io.metamask")) ?? discovered[0];
   const hasInjected = mounted && "ethereum" in window;
-  const connector = preferred ?? (hasInjected ? connectors.find((c) => c.id === "injected") : undefined);
+  const connector = preferred ?? (hasInjected ? connectors.find((c) => c.id === "injected") : app);
 
   return {
     ready: mounted && status !== "reconnecting",
@@ -31,6 +32,9 @@ export function useWallet() {
     chainId,
     isConnecting: isPending,
     hasWallet: mounted && Boolean(connector),
+    /** The wallet is the MetaMask app, reached from a phone's own browser. */
+    usesApp: mounted && Boolean(app) && connector === app,
+    preload: () => void app?.getProvider().catch(() => {}),
     async connect(): Promise<Address> {
       if (address) return address;
       if (!connector) throw new AppError("No wallet was found in this browser. Install MetaMask first.");
@@ -85,11 +89,4 @@ export function usePrices() {
 
 export function parseBucketId(value: string): bigint | undefined {
   return /^[1-9]\d{0,30}$/.test(value) ? BigInt(value) : undefined;
-}
-
-/** On a phone, MetaMask only works with pages opened inside its own app. This link opens the current page there. */
-export function useMetaMaskLink(): string | undefined {
-  const mounted = useMounted();
-  if (!mounted || !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) return undefined;
-  return `https://link.metamask.io/dapp/${window.location.host}${window.location.pathname}`;
 }
