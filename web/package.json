@@ -13,6 +13,7 @@
     "e2e": "playwright test"
   },
   "dependencies": {
+    "@metamask/connect-evm": "^2.1.1",
     "@noble/hashes": "^2.5.1",
     "@tanstack/react-query": "^5.109.0",
     "next": "16.5.3",

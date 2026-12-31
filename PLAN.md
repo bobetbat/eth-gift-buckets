@@ -32,8 +32,8 @@ A contract can recognize a wallet but not a person. Anyone who knows the passwor
 
 ### Recipient
 
-1. Open the link and follow a short guide to install MetaMask.
-2. Connect the wallet.
+1. Open the link and tap **Connect wallet**. On a phone this opens the MetaMask app to approve, then the person returns to the same page. Someone without MetaMask gets a link to install it.
+2. See the connected address.
 3. Enter the password and press **Claim gift**.
 
 There is no amount field and no network fee to pay. The first MetaMask connection needs its own approval. The page states that it will never ask for a recovery phrase.

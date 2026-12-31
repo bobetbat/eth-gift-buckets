@@ -65,7 +65,11 @@ async function openGift(browser: Browser, link: string, account?: string) {
 }
 
 async function claim(page: Page, password: string) {
-  await page.getByLabel("Gift password").fill(password);
+  const connect = page.getByRole("button", { name: "Connect wallet" });
+  const field = page.getByLabel("Gift password");
+  await expect(connect.or(field)).toBeVisible();
+  if (await connect.isVisible()) await connect.click();
+  await field.fill(password);
   await page.getByRole("button", { name: "Claim gift" }).click();
 }
 
@@ -79,6 +83,10 @@ test("ETH bucket: create, claim with empty wallets, limits, withdraw", async ({ 
   const alice = newWallet();
   const gift = await openGift(browser, link, alice);
   await expect(gift.getByText("0.01 ETH")).toBeVisible();
+  await expect(gift.getByLabel("Gift password")).toHaveCount(0); // connecting comes first
+  await shot(gift, "4-connect");
+  await gift.getByRole("button", { name: "Connect wallet" }).click();
+  await expect(gift.getByText(`Connected: ${alice.slice(0, 6)}…${alice.slice(-4)}`)).toBeVisible();
   // Recipients see no creator pages, and no amount field.
   await expect(gift.locator('a[href="/"], a[href="/new"], a[href^="/buckets"]')).toHaveCount(0);
   await expect(gift.locator("input, select")).toHaveCount(1); // only the password
@@ -100,6 +108,8 @@ test("ETH bucket: create, claim with empty wallets, limits, withdraw", async ({ 
 
   await gift.reload(); // the same wallet cannot claim again
   await expect(gift.getByRole("heading", { name: "You already claimed this gift" })).toBeVisible();
+  await gift.getByRole("button", { name: "Use a different wallet" }).click();
+  await expect(gift.getByRole("button", { name: "Connect wallet" })).toBeVisible();
 
   await expect(page.getByText("1 of 3 claimed")).toBeVisible();
   await expect(page.getByText(`${alice.slice(0, 6)}…${alice.slice(-4)}`)).toBeVisible();
@@ -161,26 +171,38 @@ test("USDT bucket: approve and create, claim until empty", async ({ page, browse
   await expect(stranger.getByRole("button", { name: "Close and withdraw" })).toHaveCount(0);
 });
 
-test("without a wallet, the gift page explains how to get one", async ({ page, browser }, info) => {
+test("without a wallet in the browser, a phone connects to the MetaMask app and a computer explains how to get one", async ({ page, browser }, info) => {
   const { link } = await createBucket(page, holder, { token: "ETH", count: "30", amount: "0.001" });
   const gift = await openGift(browser, link);
-  const open = gift.getByRole("link", { name: "Open in MetaMask" });
-  if (info.project.name === "phone") {
-    await expect(gift.getByRole("heading", { name: "Open your gift in MetaMask" })).toBeVisible();
-    await expect(open).toHaveAttribute("href", /^https:\/\/link\.metamask\.io\/dapp\/localhost:3210\/gift\/\d+$/);
-    await expect(gift.locator("a, button")).toHaveCount(1); // one way forward, whether the app is installed or not
+  const phone = info.project.name === "phone";
+  const connect = gift.getByRole("button", { name: "Connect wallet" });
+  if (phone) {
+    await expect(gift.getByRole("heading", { name: "Connect your wallet" })).toBeVisible();
+    await expect(gift.getByRole("button")).toHaveCount(1); // Connect wallet is the only button
+    await expect(connect).toBeVisible();
   } else {
     await expect(gift.getByRole("heading", { name: "First, get a wallet" })).toBeVisible();
-    await expect(open).toHaveCount(0);
+    await expect(connect).toHaveCount(0);
   }
   await noSidewaysScroll(gift);
   await shot(gift, "9-no-wallet");
 
-  // Creators who open the site in their phone's normal browser are sent to the MetaMask app too.
+  if (phone) {
+    // Tapping it asks the MetaMask app to connect, through MetaMask's relay.
+    await connect.click();
+    await expect(gift.getByRole("button", { name: "Waiting for MetaMask" })).toBeVisible();
+    await expect(gift.getByRole("link", { name: "Open or install it" })).toHaveAttribute(
+      "href",
+      /^https:\/\/metamask\.app\.link\/connect\/mwp\?p=.+/,
+    );
+    await noSidewaysScroll(gift);
+    await shot(gift, "9-waiting-for-app");
+  }
+
+  // Creators get the same button.
   for (const path of ["/", "/new", "/testnet/new"]) {
     await gift.goto(path);
-    if (info.project.name === "phone")
-      await expect(open).toHaveAttribute("href", `https://link.metamask.io/dapp/localhost:3210${path}`);
+    if (phone) await expect(connect).toBeVisible();
     else await expect(gift.getByText("No wallet found in this browser.")).toBeVisible();
     await noSidewaysScroll(gift);
   }
