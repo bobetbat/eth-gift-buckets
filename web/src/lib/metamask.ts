@@ -1,7 +1,6 @@
 import { useSyncExternalStore } from "react";
+import { STORE, appOrStore } from "./device";
 
-/** Opens the MetaMask app or, when it is missing, the phone's app store. Browsers only follow it after a tap. */
-export const APP_OR_STORE = "https://metamask.app.link/";
 /** Phones leave the browser well within this time when the app is there. */
 const OPENS_WITHIN = 2_500;
 /** MetaMask's limit for answering a request to connect. */
@@ -16,7 +15,7 @@ type AppVisit = {
    */
   step: "opening" | "missing" | "back" | "over";
 };
-const none: AppVisit = { link: APP_OR_STORE, step: "opening" };
+const none: AppVisit = { link: STORE, step: "opening" };
 
 let visit = none;
 let asked = 0;
@@ -37,7 +36,7 @@ function settle() {
     update({ ...visit, step: remaining > 0 ? "back" : "over" });
   } else {
     missed = true;
-    update({ link: remaining > 0 ? visit.link : APP_OR_STORE, step: "missing" });
+    update({ link: remaining > 0 ? visit.link : STORE, step: "missing" });
   }
   if (remaining > 0) timer = setTimeout(settle, remaining);
 }
@@ -64,7 +63,7 @@ export function forgetMetaMaskLink() {
 export function openMetaMask(deeplink: string) {
   forgetMetaMaskLink();
   // The app's own address opens it without a tap, but does nothing when it is missing. The page shows the other one.
-  update({ link: deeplink.replace("metamask://", APP_OR_STORE), step: "opening" });
+  update({ link: appOrStore(deeplink), step: "opening" });
   asked = Date.now();
   document.addEventListener("visibilitychange", watch);
   watch();

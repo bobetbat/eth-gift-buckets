@@ -2,9 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { UserRejectedRequestError } from "viem";
+import { STORE } from "@/lib/device";
 import { AppError } from "@/lib/errors";
 import { useWallet } from "@/lib/hooks";
-import { APP_OR_STORE, forgetMetaMaskLink, metaMaskMissed, useMetaMaskApp } from "@/lib/metamask";
+import { forgetMetaMaskLink, metaMaskMissed, useMetaMaskApp } from "@/lib/metamask";
 import { useLang } from "./language";
 import { Button, ButtonLink, ErrorNotice, Notice } from "./ui";
 
@@ -68,7 +69,7 @@ export function ConnectWallet({ className = "" }: { className?: string }) {
         ) : (
           <p className="text-sm text-muted">
             {t.connect.newHere}{" "}
-            <a href={APP_OR_STORE} className="font-semibold underline">
+            <a href={STORE} className="font-semibold underline">
               {t.connect.install}
             </a>{" "}
             {t.connect.thenCreate}
