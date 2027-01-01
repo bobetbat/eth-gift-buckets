@@ -1,80 +1,64 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { UserRejectedRequestError } from "viem";
-import { STORE } from "@/lib/device";
-import { AppError } from "@/lib/errors";
+import { useState } from "react";
 import { useWallet } from "@/lib/hooks";
-import { forgetMetaMaskLink, metaMaskMissed, useMetaMaskApp } from "@/lib/metamask";
+import { useMetaMaskApp } from "@/lib/metamask";
 import { useLang } from "./language";
 import { Button, ButtonLink, ErrorNotice, Notice } from "./ui";
 
 /**
- * The one way to connect, on every page. In a phone's browser it opens the MetaMask app, then people come back here.
- * If the app does not open, the same button becomes the way to get it.
+ * The one way to connect, on every page. In a phone's browser it is a link that opens the MetaMask app, or the store
+ * when the app is missing. People come back here afterwards.
  */
 export function ConnectWallet({ className = "" }: { className?: string }) {
+  const { askApp } = useWallet();
+  return askApp ? <ConnectApp ask={askApp} className={className} /> : <ConnectInBrowser className={className} />;
+}
+
+function ConnectApp({ ask, className }: { ask: () => Promise<void>; className: string }) {
   const { t } = useLang();
-  const { connect, isConnecting, usesApp, preload } = useWallet();
-  const app = useMetaMaskApp();
-  const [tried, setTried] = useState(false);
-  const [error, setError] = useState<unknown>();
-
-  // Loaded ahead, because phones only open another app shortly after a tap.
-  useEffect(() => {
-    if (usesApp) preload();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per page
-  }, [usesApp]);
-
-  async function onConnect() {
-    setError(undefined);
-    setTried(true);
-    forgetMetaMaskLink();
-    try {
-      await connect();
-    } catch (e) {
-      const declined = e instanceof UserRejectedRequestError;
-      if (declined) forgetMetaMaskLink(); // whoever answers has the app
-      else if (metaMaskMissed()) return; // no answer is expected while they install it
-      setError(usesApp && !declined ? new AppError("noAnswer") : e);
-    }
-  }
-
-  const missing = tried && app.step === "missing";
-  const back = isConnecting && app.step === "back";
-
-  // MetaMask's library waits another minute and refuses to start over. Nothing has been typed yet, so a reload is safe.
-  const over = tried && isConnecting && app.step === "over";
-  useEffect(() => {
-    if (over) window.location.reload();
-  }, [over]);
-
+  const { link, busy, tried, error, onTap } = useMetaMaskApp(ask);
   return (
     <div className="grid gap-3">
-      {missing || back ? (
-        <ButtonLink href={app.link} className={className}>
-          {missing ? t.connect.getApp : t.connect.openApp}
-        </ButtonLink>
-      ) : (
-        <Button busy={isConnecting} onClick={onConnect} className={className}>
-          {isConnecting ? (usesApp ? t.connect.waitingForApp : t.connect.waiting) : t.connect.button}
+      {busy ? (
+        <Button busy className={className}>
+          {t.connect.waitingForApp}
         </Button>
+      ) : (
+        <ButtonLink href={link} onClick={onTap} className={className}>
+          {t.connect.button}
+        </ButtonLink>
       )}
+      {error !== undefined ? (
+        <ErrorNotice error={error} />
+      ) : tried ? (
+        <div aria-live="polite">
+          <Notice>{t.connect.approve}</Notice>
+        </div>
+      ) : (
+        <p className="text-sm text-muted">{t.connect.newHere}</p>
+      )}
+    </div>
+  );
+}
+
+function ConnectInBrowser({ className }: { className: string }) {
+  const { t } = useLang();
+  const { connect, isConnecting } = useWallet();
+  const [error, setError] = useState<unknown>();
+  return (
+    <div className="grid gap-3">
+      <Button
+        busy={isConnecting}
+        onClick={() => {
+          setError(undefined);
+          connect().catch(setError);
+        }}
+        className={className}
+      >
+        {isConnecting ? t.connect.waiting : t.connect.button}
+      </Button>
       {error !== undefined && <ErrorNotice error={error} />}
-      {usesApp &&
-        (isConnecting || missing ? (
-          <div aria-live="polite">
-            <Notice>{missing ? t.connect.didNotOpen : t.connect.approve}</Notice>
-          </div>
-        ) : (
-          <p className="text-sm text-muted">
-            {t.connect.newHere}{" "}
-            <a href={STORE} className="font-semibold underline">
-              {t.connect.install}
-            </a>{" "}
-            {t.connect.thenCreate}
-          </p>
-        ))}
     </div>
   );
 }

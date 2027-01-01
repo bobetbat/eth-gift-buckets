@@ -19,13 +19,25 @@ export const STORE = onApple
   ? "https://apps.apple.com/app/id1438144202"
   : "https://play.google.com/store/apps/details?id=io.metamask";
 
-/** A link that opens the MetaMask app with a request, or the store when the app is missing. It needs a tap. */
-export function appOrStore(deeplink: string) {
+// Browsers inside other Android apps often know neither kind of link to an app.
+const inAndroidApp = /; wv\)/.test(claimed);
+
+/**
+ * One link that opens the MetaMask app with a request, or the store when the app is missing. Phones want a tap on the
+ * link itself. Where no single link does both, `missed` says that the app did not open, so the store is next.
+ */
+export function appOrStore(deeplink: string, missed: boolean) {
   const path = deeplink.replace("metamask://", "");
-  if (onApple) return saysComputer ? STORE : `https://metamask.app.link/${path}`;
-  // Browsers inside other apps do not know this kind of link.
-  if (/; wv\)/.test(claimed)) return STORE;
+  // MetaMask's own link leads iPhones to the App Store. It has to be told to do so when the browser says it is a Mac.
+  if (onApple) return `https://metamask.app.link/${path}${saysComputer ? `&%24desktop_url=${encodeURIComponent(STORE)}` : ""}`;
+  if (inAndroidApp) return missed ? STORE : deeplink;
+  // Android opens the Play Store app itself when the fallback is one of its pages.
   return `intent://${path}#Intent;scheme=metamask;package=io.metamask;S.browser_fallback_url=${encodeURIComponent(STORE)};end`;
+}
+
+/** For a link that was not ready when they tapped. Android still counts that tap for a few seconds, iPhones do not. */
+export function afterTap(deeplink: string) {
+  return !onApple && navigator.userActivation?.isActive ? appOrStore(deeplink, false) : deeplink;
 }
 
 /** MetaMask's library only opens its app when the browser says it is a phone, and has no setting for it. */

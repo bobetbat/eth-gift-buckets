@@ -42,14 +42,11 @@ export const en = {
     button: "Connect wallet",
     waitingForApp: "Waiting for MetaMask",
     waiting: "Check your wallet…",
-    approve: "Approve the connection in MetaMask, then come back to this page.",
-    openApp: "Open MetaMask",
+    approve:
+      "Approve the connection in MetaMask, then come back to this page. If you just installed it, create a wallet first, then tap Connect wallet here again.",
     getApp: "Get MetaMask",
-    didNotOpen:
-      "MetaMask did not open, so it may not be on this phone. Get the free app and create a wallet. Write down the recovery phrase it gives you, and never share it. Then come back to this page.",
-    newHere: "New to MetaMask?",
-    install: "Install the free app",
-    thenCreate: "and create a wallet first. Write down the recovery phrase it gives you, and never share it.",
+    newHere:
+      "No MetaMask yet? This button opens the app store. Create a wallet in the app, write down the recovery phrase it gives you, and never share it. Then come back here.",
     noWallet: "No wallet found in this browser. Install",
     thenReload: ", then reload this page.",
   },
