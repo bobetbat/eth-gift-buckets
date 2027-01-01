@@ -32,7 +32,7 @@ A contract can recognize a wallet but not a person. Anyone who knows the passwor
 
 ### Recipient
 
-1. Open the link and tap **Connect wallet**. On a phone this opens the MetaMask app to approve, then the person returns to the same page. If MetaMask does not open within a few seconds, the same button becomes **Get MetaMask** and leads to the phone's app store. Back from there, it is **Connect wallet** again.
+1. Open the link and tap **Connect wallet**. On a phone this opens the MetaMask app to approve, then the person returns to the same page. Without the app, the same tap opens the phone's app store. Once MetaMask is installed, they tap **Connect wallet** again.
 2. See the connected address.
 3. Enter the password and press **Claim gift**.
 

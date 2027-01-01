@@ -4,10 +4,11 @@ import { useQuery } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 import { type Address } from "viem";
 import { useConnect, useConnection, useConnectors, useReadContract, useReadContracts } from "wagmi";
+import { connect as connectTo } from "wagmi/actions";
 import { giftBucketsAbi } from "./abi";
 import { chain, contractAddress } from "./config";
 import { AppError, contractErrorName } from "./errors";
-import { readyForApp } from "./wagmi";
+import { readyForApp, wagmiConfig } from "./wagmi";
 
 export const contract = { address: contractAddress, abi: giftBucketsAbi, chainId: chain.id } as const;
 
@@ -33,16 +34,19 @@ export function useWallet() {
     chainId,
     isConnecting: isPending,
     hasWallet: mounted && Boolean(connector),
-    /** The wallet is the MetaMask app, reached from a phone's own browser. */
-    usesApp: mounted && Boolean(app) && connector === app,
-    async preload() {
-      await readyForApp;
-      await app?.getProvider().catch(() => {});
-    },
+    /** Asks the MetaMask app to connect. Only there when the wallet is the app, reached from a phone's own browser. */
+    askApp:
+      mounted && app && connector === app
+        ? async () => {
+            await readyForApp;
+            // Whoever asks is not connected, so what an unfinished request leaves behind can go on the next visit.
+            await wagmiConfig.storage?.removeItem("recentConnectorId");
+            await connectTo(wagmiConfig, { connector: app });
+          }
+        : undefined,
     async connect(): Promise<Address> {
       if (address) return address;
       if (!connector) throw new AppError("noWallet");
-      if (connector === app) await readyForApp;
       const { accounts } = await mutateAsync({ connector });
       return accounts[0] as Address;
     },
